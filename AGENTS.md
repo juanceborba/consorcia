@@ -9,14 +9,14 @@ Código de **ConsorcIA** (SaaS de gestión de consorcios). Las specs canónicas 
 - **S1 cerrado** (2026-07-28): stack + auth JWT + Cerbos + edificios read + portal shell. Ver `docs/sprints/S1-fundacion.md`.
 - **S2 cerrado** (2026-07-28): edificios y unidades (CRUD + invariante de coeficientes, alta bulk con feedback inline, E2E + smoke). Ver `docs/sprints/S2-edificios-unidades.md`. Refinado en #57 (2026-07-29): **la invariante de coeficientes es informativa**, no bloquea la escritura de unidades (ver "Invariante de coeficientes" abajo).
 - **S4 cerrado** (2026-07-29): usuarios e identidad global (alta de staff por backoffice, residentes por invitación, switch de organización, seed multi-caso) + hardening S4-11 de la aceptación de invitaciones y del contexto de acceso + S4-12 (#58): acceso de **lectura** del residente a su edificio/unidad (`GET /api/me/unidades`, ver "Acceso del residente" abajo). Ver `docs/sprints/S4-usuarios-identidad.md` y los reportes `S4-review.md` / `S4-qa.md` / `S4-security.md`.
-- **S3 listo para arrancar**: gastos + motor contable (liquidación, recibos PDF/QR Ley 941). Backlog: `docs/sprints/S3-gastos-liquidacion.md`. Issues en GitHub con milestone "S3".
+- **S3 cerrado** (2026-07-30): gastos + motor contable. Directorio de proveedores y árbol de rubros, carga de gastos (categorías A/B/C, planes de cuotas, esquemas de reparto), dashboard/reporte de gastos con sus dos alcances, y el ciclo completo de la liquidación: generar → preview por UF → aprobar → enviar → recibos PDF con QR y matrícula RPA (Ley 941), más el **fondo de reserva** como tercer subtotal (S3-21). Cierra con S3-11: el spec `frontend/e2e/liquidacion-ciclo.spec.js` recorre el DoD entero por UI y la sección 3.11 de `scripts/smoke.sh` lo verifica contra la API. Backlog: `docs/sprints/S3-gastos-liquidacion.md`.
 - Roadmap completo (S1→S6, slices verticales): `docs/ROADMAP.md`.
 
 ## Reglas duras (romperlas rompe el entorno)
 
 1. **NUNCA `npm install` en el host (macOS).** `node_modules` es un volumen Docker anónimo. Instalaciones SIEMPRE dentro del contenedor: `docker exec consorcIA-backend npm install <pkg>` (o `consorcIA-frontend`).
 2. **NUNCA resetear la DB** (`prisma migrate reset`, `down-volumes`) sin confirmación explícita del usuario. El seed es re-ejecutable: `make db-seed`.
-3. **Stack dockerizado primero:** `make up` levanta todo; `make health` verifica; `make smoke` corre 101 chequeos end-to-end. Antes de commitear backend: `docker exec consorcIA-backend npm test` en verde.
+3. **Stack dockerizado primero:** `make up` levanta todo; `make health` verifica; `make smoke` corre 179 chequeos end-to-end. Antes de commitear backend: `docker exec consorcIA-backend npm test` en verde.
    - **Gate automático:** el workflow `.github/workflows/ci.yml` corre los tests del backend + build del frontend en cada push a main y cada PR. Si el CI falla, el trabajo no está terminado — arreglarlo es prioridad sobre cualquier tarea nueva.
 4. **Sin git push sin permiso del usuario.** Commits locales con mensajes en español estilo conventional commits (`feat(s2): ...`).
 

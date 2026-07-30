@@ -38,6 +38,6 @@
 
 - [S1 — Fundación visible](sprints/S1-fundacion.md) ✅ (cerrado 2026-07-28)
 - [S2 — Edificios y unidades](sprints/S2-edificios-unidades.md) ✅ (cerrado 2026-07-28)
-- [S3 — Gastos + motor contable](sprints/S3-gastos-liquidacion.md) (backlog listo 2026-07-28)
-- [S4 — Usuarios e identidad](sprints/S4-usuarios-identidad.md)
+- [S3 — Gastos + motor contable](sprints/S3-gastos-liquidacion.md) ✅ (cerrado 2026-07-30)
+- [S4 — Usuarios e identidad](sprints/S4-usuarios-identidad.md) ✅ (cerrado 2026-07-29)
 - S5 a S7: se detallan al cerrar el sprint anterior (las specs ya están en los PRDs).

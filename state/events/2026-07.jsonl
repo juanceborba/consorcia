@@ -39,3 +39,5 @@
 {"id": "evt-000133", "ts": "2026-07-30T17:09:31Z", "actor": "claude", "type": "status", "task": "S3-22", "to": "done", "motivo": "tablero separado del tab; PRDs y E2E actualizados"}
 {"id": "evt-000134", "ts": "2026-07-30T18:57:31Z", "actor": "claude", "type": "claim", "task": "S3-21", "motivo": "arranco"}
 {"id": "evt-000135", "ts": "2026-07-30T19:49:41Z", "actor": "claude", "type": "status", "task": "S3-21", "to": "done", "motivo": "capa A: fondo en la liquidación; el ledger queda en ADR-001"}
+{"id": "evt-000136", "ts": "2026-07-30T21:09:39Z", "actor": "claude", "type": "claim", "task": "S3-11", "motivo": "S3-11: tests E2E + smoke + docs (cierre de S3)"}
+{"id": "evt-000137", "ts": "2026-07-30T22:10:39Z", "actor": "claude", "type": "status", "task": "S3-11", "to": "done"}

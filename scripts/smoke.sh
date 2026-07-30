@@ -6,8 +6,10 @@
 # residentes, cambio de organización) → casos del seed multi-caso (S4-10:
 # segundo gestor, Org B aislada, residente multi-consorcio, invitación
 # pendiente) → dashboard de gastos (S3-15/S3-16: los dos alcances, la exclusión
-# de los modos de período y los tres 403 distinguibles) → refresh (rotación) →
-# logout.
+# de los modos de período y los tres 403 distinguibles) → ciclo de la
+# liquidación (S3-11: cargar gastos → generar → aprobar → enviar → PDF, con las
+# tres reconciliaciones al centavo, el fondo de reserva como tercer subtotal y
+# el determinismo del motor) → refresh (rotación) → logout.
 # Cada paso imprime ✓/✗ y el script sale con 1 si algo falla. Lo que crea lo
 # limpia al final (el edificio de prueba queda dado de baja con soft delete).
 #
@@ -47,7 +49,7 @@ req() {
   BODY=$(sed '$d' <<< "$resp")
 }
 
-echo "Smoke ConsorcIA (S1-14 + S2-12 + S3-17 + S4-02/03/04/05 + S4-10) contra $BASE_URL"
+echo "Smoke ConsorcIA (S1-14 + S2-12 + S3-11 + S3-17 + S4-02/03/04/05 + S4-10) contra $BASE_URL"
 echo
 
 # --- 1. Health ----------------------------------------------------------------
@@ -614,11 +616,199 @@ req GET "/api/organizaciones/00000000-0000-0000-0000-000000000000/gastos/dashboa
 check "consolidado de otra organización → 403" 403 "$STATUS"
 check "con FUERA_DE_ORGANIZACION" "FUERA_DE_ORGANIZACION" "$(json_eval 'd.error.code' <<< "$BODY")"
 
+# --- 3.11 Ciclo de la liquidación (S3-11, PRD-04-03 §2) ------------------------
+# El DoD del sprint de punta a punta y en un solo hilo: cargar gastos → generar
+# la liquidación → aprobarla → enviarla (emitir recibos) → descargar el PDF.
+# Los tests unitarios cubren cada pieza por separado; lo que sólo se ve acá es
+# que las piezas encajan sobre el MISMO documento y que los números sobreviven
+# a las transiciones:
+#
+#   - la reconciliación al centavo en los tres cortes (subtotales → totalGeneral,
+#     Σ unidades → totalGeneral, Σ recibos → totalGeneral);
+#   - el fondo de reserva (S3-21) como TERCER subtotal y tercera sección del
+#     desglose por UF, no como un renglón más de las ordinarias;
+#   - los dos gates de rol (el gestor no genera ni aprueba) y el congelamiento de
+#     los gastos una vez aprobada;
+#   - el determinismo: anular y regenerar el mismo período da el mismo total.
+#
+# Se corre sobre Torre Palermo en el período de hace 2 meses: la regla de fondo
+# del seed rige desde hace 3, y ese período no lo toma ningún spec de Playwright
+# (que usan 0, -6, -7, -9 y -11 sobre el mismo edificio).
+echo "3.11 Ciclo de la liquidación (S3-11)"
+
+req GET /api/edificios "$ADMIN_TOKEN"
+LIQ_EDIFICIO=$(json_eval 'd.find(e => e.nombre === "Torre Palermo")?.id ?? ""' <<< "$BODY")
+LIQ_PERIODO=$(node -e 'const f=new Date();f.setUTCDate(1);f.setUTCMonth(f.getUTCMonth()-2);console.log(f.toISOString().slice(0,7))')
+
+LIQ_PROVEEDOR=""
+LIQ_ID=""
+LIQ_GASTOS=""
+
+if [ -z "$LIQ_EDIFICIO" ]; then
+  fail "sin Torre Palermo en el listado: se saltea el ciclo de la liquidación"
+else
+  # Proveedor y rubro hoja propios del smoke: el gasto exige un subrubro (hoja),
+  # no un rubro raíz.
+  req POST /api/proveedores "$ADMIN_TOKEN" "{\"razonSocial\":\"Smoke S3-11 $STAMP\"}"
+  check "POST /api/proveedores → 201" 201 "$STATUS"
+  [ "$STATUS" = "201" ] && LIQ_PROVEEDOR=$(json_eval 'd.id' <<< "$BODY")
+
+  req GET /api/rubros "$ADMIN_TOKEN"
+  check "GET /api/rubros → 200" 200 "$STATUS"
+  LIQ_RUBRO=$(json_eval 'd.data[0].subrubros[0].id' <<< "$BODY")
+
+  if [ -z "$LIQ_PROVEEDOR" ] || [ -z "$LIQ_RUBRO" ]; then
+    fail "sin proveedor o rubro hoja: se saltea el ciclo de la liquidación"
+  else
+    LIQ_FECHA="$LIQ_PERIODO-05"
+    # Tres gastos que ejercitan los tres subtotales: dos ordinarios (uno A que
+    # va a todas las UF y uno B de ascensor, que se renormaliza entre las
+    # alcanzadas) y uno extraordinario. El fondo sale del 5% de las ordinarias.
+    cargar_gasto() { # cargar_gasto <descripción> <json extra>
+      req POST "/api/edificios/$LIQ_EDIFICIO/gastos" "$ADMIN_TOKEN" \
+        "{\"proveedorId\":\"$LIQ_PROVEEDOR\",\"rubroId\":\"$LIQ_RUBRO\",\"concepto\":\"$1\",\"fechaGasto\":\"$LIQ_FECHA\",\"periodo\":\"$LIQ_PERIODO\",$2}"
+      check "POST gasto \"$1\" → 201" 201 "$STATUS"
+      if [ "$STATUS" = "201" ]; then
+        LIQ_GASTOS="$LIQ_GASTOS $(json_eval 'd.id' <<< "$BODY")"
+      fi
+    }
+
+    cargar_gasto "Smoke ordinaria A" '"monto":"300000.00","categoria":"A"'
+    cargar_gasto "Smoke ordinaria B ascensor" '"monto":"120000.00","categoria":"B","servicioEspecifico":"ascensor"'
+    cargar_gasto "Smoke extraordinaria" '"monto":"200000.00","categoria":"A","esOrdinario":false'
+
+    # Gate de rol 1: generar es del administrador. El gestor tiene Torre Palermo
+    # asignado y aun así no puede emitir expensas (cerbos/policies/liquidacion.yaml).
+    req POST "/api/edificios/$LIQ_EDIFICIO/liquidaciones" "$GESTOR_TOKEN" "{\"periodo\":\"$LIQ_PERIODO\"}"
+    check "el gestor no genera liquidaciones → 403" 403 "$STATUS"
+    check "con ACCESO_DENEGADO" "ACCESO_DENEGADO" "$(json_eval 'd.error.code' <<< "$BODY")"
+
+    req POST "/api/edificios/$LIQ_EDIFICIO/liquidaciones" "$ADMIN_TOKEN" "{\"periodo\":\"$LIQ_PERIODO\"}"
+    check "POST liquidación del período $LIQ_PERIODO → 201" 201 "$STATUS"
+    check "nace en BORRADOR" "BORRADOR" "$(json_eval 'd.estado' <<< "$BODY")"
+    [ "$STATUS" = "201" ] && LIQ_ID=$(json_eval 'd.id' <<< "$BODY")
+  fi
+
+  if [ -z "$LIQ_ID" ]; then
+    fail "sin liquidación generada: se saltean la preview y el ciclo de estados"
+  else
+    req GET "/api/liquidaciones/$LIQ_ID" "$ADMIN_TOKEN"
+    check "GET preview → 200" 200 "$STATUS"
+    LIQ_TOTAL=$(json_eval 'd.totalGeneral' <<< "$BODY")
+    check "ordinarias = los dos gastos ordinarios" "420000.00" \
+      "$(json_eval 'd.totalOrdinarias' <<< "$BODY")"
+    check "extraordinarias = el gasto extraordinario" "200000.00" \
+      "$(json_eval 'd.totalExtraordinarias' <<< "$BODY")"
+    # S3-21: el fondo es el 5% de las ordinarias (regla del seed), y es un
+    # subtotal propio — no está sumado dentro de las ordinarias.
+    check "fondo de reserva = 5% de las ordinarias" "21000.00" \
+      "$(json_eval 'd.totalFondoReserva' <<< "$BODY")"
+    check "el snapshot de la regla explica el aporte" "ORDINARIAS 5" \
+      "$(json_eval 'd.fondoReserva.base + " " + d.fondoReserva.valor' <<< "$BODY")"
+    check "total = ordinarias + extraordinarias + fondo (al centavo)" "true" \
+      "$(json_eval '(Number(d.totalOrdinarias) + Number(d.totalExtraordinarias) + Number(d.totalFondoReserva)).toFixed(2) === Number(d.totalGeneral).toFixed(2)' <<< "$BODY")"
+    check "la preview resume los 3 gastos del período" 3 \
+      "$(json_eval 'd.resumen.cantidadGastos' <<< "$BODY")"
+    # La invariante del motor: lo repartido es exactamente lo liquidado. Si esto
+    # falla, alguien paga de más o de menos.
+    check "Σ del total de cada UF = totalGeneral (al centavo)" "true" \
+      "$(json_eval 'd.unidades.reduce((s, u) => s + Number(u.total), 0).toFixed(2) === Number(d.totalGeneral).toFixed(2)' <<< "$BODY")"
+    # El desglose que ve el propietario (y que imprime el recibo): el fondo es la
+    # TERCERA sección, con su propio subtotal.
+    check "el desglose por UF trae las 3 secciones" \
+      "Expensas ordinarias | Expensas extraordinarias | Fondo de reserva" \
+      "$(json_eval 'd.unidades[0].secciones.map(s => s.titulo).join(" | ")' <<< "$BODY")"
+    check "y el subtotal de cada sección cierra contra el total de la UF" "true" \
+      "$(json_eval 'd.unidades[0].secciones.reduce((s, x) => s + Number(x.total), 0).toFixed(2) === Number(d.unidades[0].total).toFixed(2)' <<< "$BODY")"
+
+    # Gate de rol 2: aprobar tampoco es del gestor.
+    req POST "/api/liquidaciones/$LIQ_ID/aprobar" "$GESTOR_TOKEN"
+    check "el gestor no aprueba → 403" 403 "$STATUS"
+
+    req POST "/api/liquidaciones/$LIQ_ID/aprobar" "$ADMIN_TOKEN"
+    check "POST aprobar (admin) → 200" 200 "$STATUS"
+    check "queda APROBADA" "APROBADA" "$(json_eval 'd.estado' <<< "$BODY")"
+
+    # Aprobada = los gastos del período quedan congelados: editarlos cambiaría
+    # un documento ya emitido (Ley 941).
+    LIQ_GASTO_1=$(awk '{print $1}' <<< "$LIQ_GASTOS")
+    if [ -n "$LIQ_GASTO_1" ]; then
+      req PUT "/api/gastos/$LIQ_GASTO_1" "$ADMIN_TOKEN" '{"monto":"1.00"}'
+      check "editar un gasto liquidado → 409" 409 "$STATUS"
+      check "con LIQUIDACION_APROBADA" "LIQUIDACION_APROBADA" "$(json_eval 'd.error.code' <<< "$BODY")"
+      req DELETE "/api/gastos/$LIQ_GASTO_1" "$ADMIN_TOKEN"
+      check "borrar un gasto liquidado → 409" 409 "$STATUS"
+    fi
+
+    # Enviar = emitir el recibo PDF con QR por UF (S3-05).
+    req POST "/api/liquidaciones/$LIQ_ID/enviar" "$ADMIN_TOKEN"
+    check "POST enviar → 200" 200 "$STATUS"
+    check "queda ENVIADA" "ENVIADA" "$(json_eval 'd.estado' <<< "$BODY")"
+    check "emite un recibo por UF" "true" \
+      "$(json_eval 'd.recibos.emitidos === d.recibos.data.length && d.recibos.emitidos > 0' <<< "$BODY")"
+    check "Σ de los recibos = totalGeneral (al centavo)" "true" \
+      "$(json_eval "d.recibos.data.reduce((s, r) => s + Number(r.totalGeneral), 0).toFixed(2) === Number('$LIQ_TOTAL').toFixed(2)" <<< "$BODY")"
+    check "el número del recibo lleva el período" "true" \
+      "$(json_eval "d.recibos.data[0].numero.startsWith('$LIQ_PERIODO-')" <<< "$BODY")"
+    check "el recibo declara la matrícula RPA (Ley 941)" "true" \
+      "$(json_eval 'Boolean(d.recibos.data[0].matriculaRPA)' <<< "$BODY")"
+    check "y su parte del fondo de reserva" "true" \
+      "$(json_eval 'Number(d.recibos.data[0].totalFondoReserva) > 0' <<< "$BODY")"
+    RECIBO_URL=$(json_eval 'd.recibos.data[0].descargaUrl' <<< "$BODY")
+
+    # El PDF de verdad: no alcanza con el 200, hay que ver los magic bytes.
+    if [ -z "$RECIBO_URL" ]; then
+      fail "el recibo no trae descargaUrl: se saltea la descarga del PDF"
+    else
+      PDF_TMP=$(mktemp)
+      PDF_META=$(curl -s -o "$PDF_TMP" -w '%{http_code} %{content_type} %{size_download}' \
+        -H "Authorization: Bearer $ADMIN_TOKEN" "$BASE_URL$RECIBO_URL")
+      check "GET $RECIBO_URL → 200" 200 "$(awk '{print $1}' <<< "$PDF_META")"
+      check "Content-Type application/pdf" "application/pdf" \
+        "$(awk '{print $2}' <<< "$PDF_META" | cut -d';' -f1)"
+      check "el cuerpo es un PDF real (magic bytes)" "%PDF-" "$(head -c 5 "$PDF_TMP")"
+      check "y no está vacío" "true" \
+        "$([ "$(awk '{print $3}' <<< "$PDF_META")" -gt 1000 ] 2>/dev/null && echo true || echo false)"
+      rm -f "$PDF_TMP"
+    fi
+
+    # Anular libera el período (índice único parcial sobre los estados vigentes)
+    # y regenerarlo tiene que dar exactamente lo mismo: el motor es determinístico.
+    req POST "/api/liquidaciones/$LIQ_ID/anular" "$ADMIN_TOKEN"
+    check "POST anular → 200" 200 "$STATUS"
+    check "queda ANULADA" "ANULADA" "$(json_eval 'd.estado' <<< "$BODY")"
+    LIQ_ID=""
+
+    req POST "/api/edificios/$LIQ_EDIFICIO/liquidaciones" "$ADMIN_TOKEN" "{\"periodo\":\"$LIQ_PERIODO\"}"
+    check "regenerar el período liberado → 201" 201 "$STATUS"
+    check "con el mismo total (determinismo)" "$LIQ_TOTAL" "$(json_eval 'd.totalGeneral' <<< "$BODY")"
+    [ "$STATUS" = "201" ] && LIQ_ID=$(json_eval 'd.id' <<< "$BODY")
+
+    # Un período ya tomado responde 409 en vez de duplicar el documento.
+    req POST "/api/edificios/$LIQ_EDIFICIO/liquidaciones" "$ADMIN_TOKEN" "{\"periodo\":\"$LIQ_PERIODO\"}"
+    check "el período ya liquidado → 409" 409 "$STATUS"
+    check "con PERIODO_YA_LIQUIDADO" "PERIODO_YA_LIQUIDADO" "$(json_eval 'd.error.code' <<< "$BODY")"
+  fi
+fi
+
 # --- Limpieza de seguridad -----------------------------------------------------
 # Si algo falló antes del DELETE del slice S2, el edificio de prueba queda
 # activo y rompería el chequeo "admin ve 2 edificios" de la próxima corrida.
 if [ -n "${S2_ID:-}" ] && [ "$S2_BORRADO" = "0" ]; then
   req DELETE "/api/edificios/$S2_ID" "$ADMIN_TOKEN" >/dev/null 2>&1 || true
+fi
+
+# Ídem 3.11: la liquidación de prueba se anula (el período tiene que quedar
+# libre para la próxima corrida) y sus gastos y el proveedor se borran. El
+# orden importa: los gastos están congelados mientras la liquidación viva.
+if [ -n "${LIQ_ID:-}" ]; then
+  req POST "/api/liquidaciones/$LIQ_ID/anular" "$ADMIN_TOKEN" >/dev/null 2>&1 || true
+fi
+for gasto_id in ${LIQ_GASTOS:-}; do
+  req DELETE "/api/gastos/$gasto_id" "$ADMIN_TOKEN" >/dev/null 2>&1 || true
+done
+if [ -n "${LIQ_PROVEEDOR:-}" ]; then
+  req DELETE "/api/proveedores/$LIQ_PROVEEDOR" "$ADMIN_TOKEN" >/dev/null 2>&1 || true
 fi
 
 # --- 4. Refresh (rotación) ------------------------------------------------------

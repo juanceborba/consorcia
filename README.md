@@ -38,7 +38,7 @@ También hay 3 propietarios más, 1 inquilino y 1 encargado (`propietario1..3@de
 ### Verificación (smoke y tests)
 
 ```bash
-make smoke   # smoke E2E con curl (86 chequeos, S1+S2+S4): health → login → edificios → alta con unidades → invitaciones/staff/residentes → casos del seed multi-caso → refresh → logout
+make smoke   # smoke E2E con curl (179 chequeos, S1+S2+S3+S4): health → login → edificios → alta con unidades → invitaciones/staff/residentes → casos del seed multi-caso → dashboard de gastos → ciclo de la liquidación (cargar → liquidar → aprobar → enviar → PDF) → refresh → logout
 make test    # tests de API del backend (node --test, dentro del contenedor)
 ```
 
@@ -58,9 +58,16 @@ make test    # tests de API del backend (node --test, dentro del contenedor)
   playwright test   # requiere el stack levantado (localhost:5173)
   ```
 
-  Specs: `smoke.spec.js` (S1: login → edificios → detalle → logout) y
-  `edificio-unidades.spec.js` (S2: alta de edificio + bulk de unidades con
-  invariante de coeficientes, con cleanup del edificio de prueba).
+  Specs (16 archivos, 31 tests): `smoke.spec.js` (S1: login → edificios →
+  detalle → logout), `edificio-unidades.spec.js` (S2: alta de edificio + bulk de
+  unidades con invariante de coeficientes), los de usuarios e identidad de S4
+  (`staff-usuarios`, `residentes-invitacion`, `residente-acceso`,
+  `selector-organizacion`, `acceso-hardening`, `usuarios-demo`) y los de gastos y
+  liquidación de S3 (`proveedores-rubros`, `gastos-carga`, `gastos-dashboard`,
+  `esquemas-reparto`, `fondo-reserva`, `liquidacion-preview`,
+  `liquidacion-aprobacion` y **`liquidacion-ciclo`**, el recorrido continuo del
+  DoD del sprint: cargar los gastos por formulario → generar → aprobar → enviar
+  → descargar el recibo PDF). Cada spec limpia lo que crea.
 
 ## Servicios
 
@@ -98,7 +105,7 @@ Sin GPU, el backend puede usar Nemotron Nano 12B VL vía API como fallback
 
 ```bash
 make health        # verifica todos los endpoints
-make smoke         # smoke E2E de los slices S1+S2 (scripts/smoke.sh)
+make smoke         # smoke E2E de los slices S1+S2+S3+S4 (scripts/smoke.sh)
 make test          # tests de API del backend
 make logs-backend  # logs del backend
 make shell-db      # psql dentro del contenedor
