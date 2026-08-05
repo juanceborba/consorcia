@@ -18,6 +18,10 @@ outcomes:
 
 > **El OCR Service es un microservicio independiente en Python que ejecuta baidu/Unlimited-OCR para extraer texto estructurado de PDFs e imagenes de documentos de consorcios. Se comunica con el backend NodeJS via HTTP/gRPC y corre en GPU para inferencia rapida.**
 
+> **Capa 2 de la ingesta documental.** [[PRD-05-08 pdf-inspector]] fija una **capa 1** en CPU que clasifica los PDFs, extrae localmente el texto nativo y rutea a este servicio solo lo escaneado, las imagenes y las paginas sin texto. **Esa capa 1 quedó adoptada como formato de ingesta del producto el 2026-08-04**, con lo cual tres puntos de este documento se recalculan: el OCR Service deja de ser la puerta de entrada, la cola async de §5.3 aplica solo a este servicio, y el dimensionamiento de GPU de §4.2/§4.3 se calcula sobre el trafico residual y no sobre el total. La validación medida sobre corpus argentino real dio **20/20 PDFs resueltos en capa 1 sin tocar GPU**.
+
+> ⚠️ **Estado real del servicio (relevado 2026-08-04).** Este servicio **no está implementado**: `services/ocr/main.py` son 46 líneas de scaffold, `_model` nunca se asigna y `POST /parse` devuelve `501` incondicionalmente. El contenedor `consorcIA-ocr` no corre (declarado bajo `profiles: ["gpu"]`, requiere NVIDIA; el host de desarrollo es arm64). **Dos consecuencias:** (1) el healthcheck de `docker-compose.yml` da verde con `model_loaded: false` — verde significa "FastAPI arrancó", no "el OCR funciona", y hay que hacerlo fallar cuando el modelo no está cargado; (2) las imagenes y los escaneados **no tienen hoy ningún camino de procesamiento** en el stack. Detalle en [[PRD-05-08 pdf-inspector]] §6.6.
+
 ---
 
 ## 1. Arquitectura
