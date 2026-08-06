@@ -312,6 +312,18 @@ Relevado sobre el stack corriendo (2026-08-04):
 
 > Advertencia de método: el `.xlsx` fue **sintético, generado para esta prueba**. Validar contra material sintético es exactamente el error que este §6 dice no cometer. **Falta un `.xlsx` y un `.docx` reales** — una liquidación en planilla y un acta de asamblea — antes de considerar la ruta 1b validada.
 
+### 6.8 Prototipo de resaltado visual (EPIC-02 B2+B4) — ✅ validado, con una limitación medida
+
+Prototipo del visor con capa de resaltado (2026-08-05) sobre la factura EPE del corpus, con pdf.js 4.10.38 en el frontend. Verificación visual con capturas a 75/150/200% de zoom y bidireccional campo↔región funcionando. Código en `frontend/src/pages/PrototipoIngestaPage.jsx` (ruta `/prototipo/ingesta`).
+
+**Convención de coordenadas, verificada empíricamente.** `extractTextWithPositions()` devuelve **espacio PDF nativo (user space)**: origen abajo-izquierda, Y hacia arriba, unidades de 1/72", `page` 0-indexed, `y` = borde inferior del bounding box y `height` ≈ em-box de la fuente. Ojo: los typings documentan "top-left origin" pero eso aplica solo a las coordenadas de *entrada* de las APIs de regiones (`extractTextInRegions`), no a esta salida. El mapeo exacto al render es una sola llamada de pdf.js: `viewport.convertToViewportRectangle([x, y, x+w, y+h])`, que resuelve origen, **rotación de página** y scale. No escribir fórmulas manuales.
+
+**Recomendación de implementación para B2:** divs overlay (no SVG ni canvas overlay), un rect por ítem, canvas con cancelación de `renderTask` al re-renderizar por zoom.
+
+**Limitación medida: `width=0` dependiente del PDF.** En la factura EPE los 219 ítems llegan con `width=0`; `032.pdf` da 0/61 y un AFIP da 1/70, pero `gas-santafe-*.pdf` da 892/895 correctos. Depende del PDF (probablemente del path de fuentes), no del llamador. Workaround del prototipo: ancho estimado con `canvas.measureText` al `fontSize` del ítem — suficiente para hover visual, no para pixel-perfect. Opciones antes de S5-B: (a) reportar a Firecrawl con estos PDFs; (b) medir client-side con la fuente real embebida vía FontFace; (c) cruzar con `page.getTextContent()` de pdf.js por texto+posición.
+
+**Segunda limitación medida (2026-08-05, prototipo multi-documento): coordenadas degradadas por ítem.** En `gas-santafe-F8160338919.pdf`, **334 de 495 ítems de la página 1 caen fuera de los límites de la página** (x hasta ~12.400 sobre una página de 595pt; y hasta 881 sobre 841pt). El resto de los ítems coincide exacto con pdf.js (`getTextContent`). No es un scale global: es por ítem, probablemente text matrices escaladas que pdf-inspector no aplica. **La extracción de texto y valores no se afecta** — el vencimiento y el monto de gas salen correctos — lo que se degrada es la provenance visual. Regla de detección: >20% de ítems fuera de página → el documento entra en "resaltado degradado": se muestran los valores, se dice en castellano que la verificación visual es manual, y el fix real es la opción (c) de arriba (cruzar con pdf.js), que pasa de recomendación a necesidad demostrada.
+
 ---
 
 ## 7. Decisiones de diseño clave
@@ -382,7 +394,7 @@ Todo camino de la capa 1 y la capa 2 devuelve la misma forma. Nunca una excepci�
 1. **Preferir la omisión a la invención.** Un campo que no se puede leer con confianza va a `unextracted` con motivo. Nunca un valor plausible sin respaldo.
 2. **Provenance obligatorio.** Todo campo extraído dice de dónde salió (página + coordenada, celda, o línea). Sin provenance no hay auditoría ni reproceso, y la validación de §6.2 no habría sido posible.
 3. **Un campo crítico dudoso degrada todo el documento** a `manual_review_required`. Los críticos: `importeTotal`, `fechaVencimiento`, `período`, `CUIT`, y en liquidaciones los coeficientes de prorrateo. Un importe mal leído se propaga a las expensas de todos los propietarios.
-4. **Ambigüedad es baja confianza, no elección.** Los documentos del corpus lo exigen: EPE emite **múltiples vencimientos con recargo** (15/10 $65.153,10 / 25/09 $65.744,38 / 27/10 $65.744,37 más una leyenda de deuda impaga) y Personal muestra el total **enmascarado** (`$ **********`) en el cupón y correcto ($252.920,22) en el detalle. Agarrar el primer match de "TOTAL A PAGAR" o "Vencimiento" carga el número equivocado. **Varios candidatos → `low` + los candidatos a la vista para que el humano elija.**
+4. **Ambigüedad es baja confianza, no elección.** Los documentos del corpus lo exigen: EPE emite **múltiples vencimientos con recargo** (15/10 $65.153,10 / 25/09 $65.744,38 / 27/10 $65.744,37 más una leyenda de deuda impaga) y Personal muestra el total **enmascarado** (`$ **********`) en el cupón y correcto ($252.920,22) en el detalle. Agarrar el primer match de "TOTAL A PAGAR" o "Vencimiento" carga el número equivocado. **Varios candidatos → `low` + los candidatos a la vista para que el humano elija.** Sumado al corpus (2026-08-05): **EPE enmascara dígitos en el detalle** (`$****4.085,84`) pero emite los totales de cuota completos — la regla general es que el campo crítico se toma de donde viene completo, no de donde aparece primero, y la máscara con asteriscos es detectable por patrón (`$` seguido de `*`).
 5. **Guardar siempre el crudo.** Markdown, texto o posiciones se persisten. Cuando mejore el mapeo, se reprocesa sin volver a pedir el archivo.
 6. **El aviso de revisión se escribe para el administrador, no para el log.** "No pudimos leer la fecha de vencimiento de este documento: encontramos tres fechas posibles" y no `parse_error: ambiguous_date_candidates`.
 7. **Formato desconocido no es un error del usuario.** Se nombra el formato detectado, se dice qué aceptamos, y se ofrece la carga manual. Nunca "archivo inválido".
@@ -401,6 +413,8 @@ Todo camino de la capa 1 y la capa 2 devuelve la misma forma. Nunca una excepci�
 | §6.2 Tablas del dominio | ✅ medido | Confirmar con administradores las bases de prorrateo por rubro |
 | §6.5 Encodings | ✅ medido | — |
 | §6.7 anydoc sobre PDFs | ✅ verificado | — |
+| §6.8 Resaltado visual (EPIC-02 B2+B4) | ✅ prototipado | — |
+| `width=0` en `extractTextWithPositions` | ⚠️ medido (§6.8) | Fix de pdf-inspector o workaround antes de S5-B |
 | Ruta 1b (office) | ⚠️ solo sintético | **Un `.xlsx` y un `.docx` reales** |
 | §6.3 Comparación vs capa 2 | ⛔ bloqueado | **Implementar la capa 2** (§6.6), no conseguir GPU |
 | §6.4 Build multi-arch | ⬜ pendiente | Nada externo |
