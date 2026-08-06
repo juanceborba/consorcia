@@ -533,6 +533,9 @@ model Gasto {
   esquemaReparto  EsquemaReparto? @relation(fields: [esquemaRepartoId], references: [id], onDelete: Restrict)
   liquidaciones   LiquidacionDetalle[]
   cuotas          GastoCuota[]
+  // Los comprobantes subidos por la Mesa de Ingesta (EPIC-02): el gasto queda
+  // bindeado al documento que lo originó — referencia permanente (Ley 941).
+  documentos      Documento[]
 
   // Timestamps
   createdAt       DateTime @default(now()) @map("created_at")
@@ -1135,6 +1138,12 @@ model Documento {
 
   // Relaciones
   edificio        Edificio @relation(fields: [edificioId], references: [id])
+  // El gasto que este documento comprueba (Mesa de Ingesta). Opcional: hay
+  // documentos sin gasto detrás (actas, reglamentos — PRD-03-04). SetNull
+  // explícito: es el default de una relación opcional y `migrate diff`
+  // marca deriva si no se declara (ver esquemaReparto en Gasto).
+  gastoId         String?  @map("gasto_id")
+  gasto           Gasto?   @relation(fields: [gastoId], references: [id], onDelete: SetNull)
 
   // Timestamps
   createdAt       DateTime @default(now()) @map("created_at")
@@ -1142,6 +1151,7 @@ model Documento {
 
   @@index([organizacionId, edificioId])
   @@index([organizacionId, tipo])
+  @@index([gastoId])
   @@map("documentos")
 }
 

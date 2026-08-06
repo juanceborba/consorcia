@@ -690,11 +690,25 @@ export default function EdificioGastosTab() {
 
                 <TableBody>
                   {table.getRowModel().rows.map((row) => (
-                    <TableRow key={row.id}>
+                    // Click en la fila → form de edición (solo quien puede
+                    // escribir; al gestor el dropdown de acciones ya no se le
+                    // muestra y el click no le abre nada).
+                    <TableRow
+                      key={row.id}
+                      className={puedeEscribir ? 'cursor-pointer' : undefined}
+                      onClick={
+                        puedeEscribir ? () => setEditando(row.original) : undefined
+                      }
+                    >
                       {row.getVisibleCells().map((cell) => (
                         <TableCell
                           key={cell.id}
                           className={cell.column.columnDef.meta?.className}
+                          onClick={
+                            cell.column.id === 'acciones'
+                              ? (e) => e.stopPropagation()
+                              : undefined
+                          }
                         >
                           {flexRender(cell.column.columnDef.cell, cell.getContext())}
                         </TableCell>

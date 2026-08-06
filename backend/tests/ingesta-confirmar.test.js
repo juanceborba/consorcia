@@ -51,15 +51,18 @@ describe('ingesta (S5-A): sugerencias y confirmación', { skip: !(await existeFi
   let baseUrl;
   let admin;
   let gestor;
+  let adminSur; // org B
   let edificioId;
   let rubroId;
   let proveedorEpeId;
   let impEpeId;
   let impAfipId;
+  let documentoEpeId;
 
   before(async () => {
     ({ server, baseUrl } = await levantarApp());
     ({ data: admin } = await login(baseUrl, 'admin@demo.com', 'demo1234'));
+    ({ data: adminSur } = await login(baseUrl, 'admin.sur@demo.com', 'demo1234'));
 
     // Limpieza PREVIA: si una corrida anterior murió a mitad de camino, los
     // proveedores de prueba quedaron vivos y rompen las suposiciones de esta
@@ -178,6 +181,7 @@ describe('ingesta (S5-A): sugerencias y confirmación', { skip: !(await existeFi
     assert.equal(data.gasto.monto, '130306.21');
     assert.equal(data.gasto.proveedorId, proveedorEpeId);
     assert.equal(data.entidadesCreadas.length, 2); // Gasto + Documento
+    documentoEpeId = data.documento.id;
 
     // El sello (§5): subidoPor == confirmadoPor acá (mismo usuario), pero
     // ambos quedan registrados; el AuditLog tiene el diff de campos editados.
@@ -196,6 +200,44 @@ describe('ingesta (S5-A): sugerencias y confirmación', { skip: !(await existeFi
     const documento = await prisma.documento.findFirst({ where: { edificioId } });
     assert.equal(documento.tipo, 'FACTURA');
     assert.ok(documento.textoExtraido.length > 1000, 'el Documento no guardó el texto extraído');
+    // El binding (EPIC-02): el comprobante queda vinculado al gasto que
+    // originó — referencia permanente desde el listado y el form de edición.
+    assert.equal(documento.gastoId, data.gasto.id);
+  });
+
+  it('el comprobante bindeado se lee con auth: 200 propio, 404 otra org', async () => {
+    // El gasto viaja en el listado con sus documentos (lo consume el form).
+    const { data: lista } = await apiFetch(
+      baseUrl,
+      `/api/edificios/${edificioId}/gastos?periodo=2025-08&page=1&limit=10`,
+      { token: admin.accessToken }
+    );
+    const fila = lista.data.find((g) => g.documentos?.length > 0);
+    assert.ok(fila, 'el listado de gastos no trajo el documento bindeado');
+    assert.equal(fila.documentos[0].id, documentoEpeId);
+
+    // Streaming del archivo original (inline, con el Bearer).
+    const res = await fetch(`${baseUrl}/api/documentos/${documentoEpeId}/archivo`, {
+      headers: { Authorization: `Bearer ${admin.accessToken}` },
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('content-type'), 'application/pdf');
+    const bytes = await res.arrayBuffer();
+    assert.ok(bytes.byteLength > 10_000, 'el archivo vino vacío');
+
+    // El gestor tiene el edificio asignado: también lo lee (documento.yaml).
+    const resGestor = await fetch(`${baseUrl}/api/documentos/${documentoEpeId}/archivo`, {
+      headers: { Authorization: `Bearer ${gestor.accessToken}` },
+    });
+    assert.equal(resGestor.status, 200);
+    await resGestor.arrayBuffer();
+
+    // Otra organización → 404 (aislamiento, mismo criterio que importación).
+    const resB = await fetch(`${baseUrl}/api/documentos/${documentoEpeId}/archivo`, {
+      headers: { Authorization: `Bearer ${adminSur.accessToken}` },
+    });
+    assert.equal(resB.status, 404);
+    await resB.arrayBuffer();
   });
 
   it('historial: después del primer gasto, el rubro se sugiere unánime (confianza alta)', async () => {

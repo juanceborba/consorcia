@@ -21,6 +21,7 @@ import liquidacionesRoutes from './routes/liquidaciones.routes.js';
 import esquemasRepartoRoutes from './routes/esquemas-reparto.routes.js';
 import fondoReservaRoutes from './routes/fondo-reserva.routes.js';
 import recibosRoutes from './routes/recibos.routes.js';
+import documentosRoutes from './routes/documentos.routes.js';
 import meRoutes from './routes/me.routes.js';
 import invitacionesRoutes from './routes/invitaciones.routes.js';
 import ingestaRoutes from './routes/ingesta.routes.js';
@@ -105,6 +106,10 @@ app.use('/api/fondo-reserva', fondoReservaRoutes);
 // (`POST /api/liquidaciones/:id/enviar`, `GET /api/liquidaciones/:id/recibos`);
 // acá cuelga la descarga del PDF de un recibo ya identificado.
 app.use('/api/recibos', recibosRoutes);
+
+// Documentos (EPIC-02): el archivo original del comprobante bindeado a un
+// gasto por la Mesa de Ingesta — la referencia permanente del gasto.
+app.use('/api/documentos', documentosRoutes);
 
 // Contexto propio del usuario (S4-12, #58): scopeado por `usuarioId`, no por
 // organización — es el único camino de lectura del residente puro, que por

@@ -388,11 +388,13 @@ router.post(
         });
 
         // El Documento vinculado (§2.6 paso 2): el original ya estaba en
-        // storage desde el upload (decisión 4).
+        // storage desde el upload (decisión 4) y queda BINDEADO al gasto —
+        // el comprobante es la referencia permanente del gasto (Ley 941).
         const documento = await tx.documento.create({
           data: {
             organizacionId: req.organizacionId,
             edificioId: imp.edificioId,
+            gastoId: gasto.id,
             tipo: 'FACTURA',
             nombre: imp.nombreArchivo,
             url: imp.storageKey ?? '',
