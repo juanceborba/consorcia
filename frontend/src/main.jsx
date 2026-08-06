@@ -19,6 +19,8 @@ import MisUnidadesPage from '@/pages/MisUnidadesPage';
 import LoginPage from '@/pages/LoginPage';
 import RegisterPage from '@/pages/RegisterPage';
 import InvitacionPage from '@/pages/InvitacionPage';
+import PrototipoIngestaPage from '@/pages/PrototipoIngestaPage';
+import MesaDeIngestaPage from '@/pages/ingesta/MesaDeIngestaPage';
 import DashboardPage from '@/pages/DashboardPage';
 import EdificiosPage from '@/pages/EdificiosPage';
 import EdificioNuevoPage from '@/pages/EdificioNuevoPage';
@@ -43,10 +45,16 @@ const router = createBrowserRouter([
   // Activación por invitación (S4-08): PÚBLICA — el token del link es la única
   // credencial que tiene el invitado (PRD-04-11 §4.5).
   { path: '/invitacion/:token', element: <InvitacionPage /> },
+  // Prototipo EPIC-02 (B2+B4): visor PDF con capa de resaltado sobre las
+  // coordenadas de pdf-inspector. Top-level para tener pantalla completa.
+  { path: '/prototipo/ingesta', element: <PrototipoIngestaPage /> },
   {
     // Rutas privadas: guard de auth + layout con sidebar/header
     element: <RequireAuth />,
     children: [
+      // Mesa de Ingesta (S5-B, EPIC-02): pantalla completa, FUERA del layout
+      // de la app (B1) — la revisión necesita el documento grande.
+      { path: '/ingesta', element: <MesaDeIngestaPage /> },
       {
         element: <AppLayout />,
         children: [

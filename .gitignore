@@ -33,3 +33,6 @@ backend/prisma/migrations/dev*
 
 # Archivos generados por el backend (recibos PDF, S3-05) — volumen en Docker
 backend/uploads/
+
+# Prototipo EPIC-02: assets con datos personales reales (corpus), no se commitean
+frontend/public/prototipo/

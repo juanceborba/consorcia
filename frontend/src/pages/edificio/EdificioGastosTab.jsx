@@ -136,7 +136,7 @@ import {
   useReactTable,
 } from '@tanstack/react-table';
 import { toast } from 'sonner';
-import { ChevronLeft, ChevronRight, MoreHorizontal, Plus, Receipt } from 'lucide-react';
+import { ChevronLeft, ChevronRight, MoreHorizontal, Plus, Receipt, Upload } from 'lucide-react';
 import { api } from '@/lib/api';
 import { queryKeys } from '@/lib/query-keys';
 import { useEdificios } from '@/hooks/useEdificios';
@@ -145,6 +145,7 @@ import { useGastos } from '@/hooks/useGastos';
 import { useNombreDeRubro } from '@/hooks/useRubros';
 import { useOrganizacion } from '@/hooks/useOrganizacion';
 import { SIN_ROLES, useAuthStore } from '@/stores/auth.store';
+import { useEdificioStore } from '@/stores/edificio.store';
 import { motivoConsolidado, permiteConsolidado } from '@/lib/planes';
 import AyudaLink from '@/components/ayuda/AyudaLink';
 import GastoFormDialog from '@/components/gastos/GastoFormDialog';
@@ -388,6 +389,7 @@ export default function EdificioGastosTab() {
   const [altaOpen, setAltaOpen] = useState(false);
   const [editando, setEditando] = useState(null);
   const [borrando, setBorrando] = useState(null);
+  const setEdificioId = useEdificioStore((s) => s.setEdificioId);
 
   // El DELETE es un soft delete (`deletedAt`, Ley 941): el gasto desaparece de
   // la lista y de las liquidaciones futuras, pero sigue en la DB. El copy del
@@ -608,7 +610,19 @@ export default function EdificioGastosTab() {
             {' · '}El TOTAL es del filtro completo, no de la página
           </CardDescription>
           {puedeEscribir && (
-            <CardAction>
+            <CardAction className="flex gap-2">
+              {/* S5-B (EPIC-02): la Mesa de Ingesta — subir comprobantes y
+                  crearlos revisados, con provenance visual. */}
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setEdificioId(edificio.id);
+                  navigate('/ingesta');
+                }}
+              >
+                <Upload className="size-4" />
+                Subir comprobante
+              </Button>
               <Button onClick={() => setAltaOpen(true)}>
                 <Plus className="size-4" />
                 Nuevo gasto
