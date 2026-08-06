@@ -5,7 +5,9 @@
 // liquidado no lo sería.
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
+import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import { queryKeys } from '@/lib/query-keys';
 import { confirmarImportacion } from './api-ingesta.js';
 import { formatearImporte, importeLimpio, parseImporte } from './numeros.js';
 
@@ -20,6 +22,10 @@ export default function Paso4Confirmar({ doc, estado, onCambiar, onCargarOtro })
   const [segundos, setSegundos] = useState(COUNTDOWN_S);
   const [toastVisible, setToastVisible] = useState(false);
   const timerRef = useRef(null);
+  // El gasto (y a veces el proveedor) ya existen en el servidor desde el
+  // confirm: sin invalidar, el tab Gastos y el reporte muestran la caché
+  // vieja hasta 5 minutos (staleTime global) — el gasto "no aparece".
+  const queryClient = useQueryClient();
 
   const plan = modelo.plan ?? [];
   const vencUnico = modelo.vencUnico;
@@ -91,6 +97,12 @@ export default function Paso4Confirmar({ doc, estado, onCambiar, onCargarOtro })
         camposEditados: estado.camposEditados,
       };
       const data = await confirmarImportacion(doc.importacionId, body);
+      // Mismo patrón que GastoFormDialog: `gastos.all` cubre lista, tab del
+      // edificio y dashboard del reporte (comparten prefijo, ver query-keys).
+      queryClient.invalidateQueries({ queryKey: queryKeys.gastos.all });
+      if (sug?.proveedor.accion === 'crear') {
+        queryClient.invalidateQueries({ queryKey: queryKeys.proveedores.all });
+      }
       onCambiar({ gastoCreado: data.gasto });
     } catch (e) {
       setError(e.message);
@@ -103,6 +115,7 @@ export default function Paso4Confirmar({ doc, estado, onCambiar, onCargarOtro })
     clearInterval(timerRef.current);
     try {
       await api.del(`/api/gastos/${creado.id}`);
+      queryClient.invalidateQueries({ queryKey: queryKeys.gastos.all });
       onCambiar({ gastoCreado: 'eliminado' });
     } catch (e) {
       setError(e.message);
