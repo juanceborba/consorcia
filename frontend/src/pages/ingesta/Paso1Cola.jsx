@@ -3,68 +3,33 @@
 // servidor lo procesa síncrono: la tarjeta muestra el resultado apenas vuelve.
 // El duplicado se avisa en la tarjeta (§4 gate 1) con "cargar igual" como
 // escape explícito. El usuario elige UNO y sigue por el stepper.
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { subirDocumento } from './api-ingesta.js';
+//
+// B7: la cola ES DEL WIZARD (vive en MesaDeIngestaPage) — este paso es solo
+// la vista de entrada. Así la cola sobrevive a los pasos ②-⑤: se procesan
+// ocho facturas sin volver a una lista vacía (EPIC-02 §2.3).
+import { useEffect, useRef, useState } from 'react';
 
-let secuencia = 0;
-
-const ETIQUETA_ESTADO = {
+export const ETIQUETA_ESTADO = {
   subiendo: 'procesando…',
   listo: null,
   duplicado: 'ya cargado',
   error: 'error',
+  confirmado: '✓ confirmado',
 };
 
-export default function Paso1Cola({ edificioId, onDocumentoListo, cargandoDoc }) {
-  const [cola, setCola] = useState([]); // [{id, archivo, estado, data?, error?}]
+export default function Paso1Cola({ cola, onEncolar, onForzar, onElegir, cargandoDoc }) {
   const [arrastrando, setArrastrando] = useState(false);
   const inputRef = useRef(null);
-
-  const encolar = useCallback(
-    async (archivos) => {
-      for (const archivo of archivos) {
-        const id = ++secuencia;
-        setCola((c) => [...c, { id, archivo, estado: 'subiendo' }]);
-        try {
-          const data = await subirDocumento(edificioId, archivo);
-          setCola((c) =>
-            c.map((it) =>
-              it.id === id
-                ? { ...it, estado: data.duplicado ? 'duplicado' : 'listo', data }
-                : it,
-            ),
-          );
-        } catch (e) {
-          setCola((c) =>
-            c.map((it) => (it.id === id ? { ...it, estado: 'error', error: e.message } : it)),
-          );
-        }
-      }
-    },
-    [edificioId],
-  );
 
   // Pegar del portapapeles (§2.1: el screenshot del comprobante de transferencia)
   useEffect(() => {
     const onPaste = (e) => {
       const archivos = [...(e.clipboardData?.files ?? [])];
-      if (archivos.length > 0) encolar(archivos);
+      if (archivos.length > 0) onEncolar(archivos);
     };
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
-  }, [encolar]);
-
-  const forzar = async (item) => {
-    setCola((c) => c.map((it) => (it.id === item.id ? { ...it, estado: 'subiendo' } : it)));
-    try {
-      const data = await subirDocumento(edificioId, item.archivo, { forzar: true });
-      setCola((c) =>
-        c.map((it) => (it.id === item.id ? { ...it, estado: 'listo', data } : it)),
-      );
-    } catch (e) {
-      setCola((c) => c.map((it) => (it.id === item.id ? { ...it, estado: 'error', error: e.message } : it)));
-    }
-  };
+  }, [onEncolar]);
 
   return (
     <div className="h-full overflow-auto bg-neutral-50">
@@ -78,7 +43,7 @@ export default function Paso1Cola({ edificioId, onDocumentoListo, cargandoDoc })
           onDrop={(e) => {
             e.preventDefault();
             setArrastrando(false);
-            encolar([...e.dataTransfer.files]);
+            onEncolar([...e.dataTransfer.files]);
           }}
           onClick={() => inputRef.current?.click()}
           className={`mb-6 cursor-pointer rounded-lg border-2 border-dashed bg-white p-8 text-center transition ${
@@ -97,7 +62,7 @@ export default function Paso1Cola({ edificioId, onDocumentoListo, cargandoDoc })
             multiple
             className="hidden"
             onChange={(e) => {
-              encolar([...e.target.files]);
+              onEncolar([...e.target.files]);
               e.target.value = '';
             }}
           />
@@ -124,27 +89,28 @@ export default function Paso1Cola({ edificioId, onDocumentoListo, cargandoDoc })
                           {item.error ? ` — ${item.error}` : ''}
                         </p>
                       </div>
-                      {sobre?.tipologia.emisor && (
+                      {item.estado === 'confirmado' && (
+                        <span className="rounded bg-green-100 px-2 py-1 text-xs text-green-800">
+                          ✓ confirmado
+                        </span>
+                      )}
+                      {sobre?.tipologia.emisor && item.estado !== 'confirmado' && (
                         <span className="rounded bg-neutral-100 px-2 py-1 text-xs text-neutral-700">
                           {sobre.tipologia.emisor.nombre}
                         </span>
                       )}
-                      {sobre?.tipologia.esNueva && sobre.status !== 'unsupported_format' && (
-                        <span className="rounded bg-amber-100 px-2 py-1 text-xs text-amber-800">
-                          tipo nuevo
-                        </span>
-                      )}
+                      {sobre?.tipologia.esNueva &&
+                        sobre.status !== 'unsupported_format' &&
+                        item.estado !== 'confirmado' && (
+                          <span className="rounded bg-amber-100 px-2 py-1 text-xs text-amber-800">
+                            tipo nuevo
+                          </span>
+                        )}
                     </div>
                     {item.estado === 'listo' && (
                       <div className="mt-3 flex justify-end border-t border-neutral-100 pt-3">
                         <button
-                          onClick={() =>
-                            onDocumentoListo({
-                              archivo: item.archivo,
-                              importacionId: item.data.importacionId,
-                              sobre: item.data.sobre,
-                            })
-                          }
+                          onClick={() => onElegir(item)}
                           disabled={cargandoDoc}
                           className="rounded bg-amber-500 px-4 py-1.5 text-sm font-medium text-white hover:bg-amber-600 disabled:opacity-50"
                         >
@@ -156,7 +122,7 @@ export default function Paso1Cola({ edificioId, onDocumentoListo, cargandoDoc })
                       <div className="mt-3 flex items-center justify-between border-t border-neutral-100 pt-3">
                         <p className="text-xs text-amber-700">{item.data.mensaje}</p>
                         <button
-                          onClick={() => forzar(item)}
+                          onClick={() => onForzar(item)}
                           className="rounded border border-amber-400 px-3 py-1 text-xs text-amber-800 hover:bg-amber-50"
                         >
                           Cargarlo igual

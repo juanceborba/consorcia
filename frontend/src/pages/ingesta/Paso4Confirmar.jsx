@@ -13,7 +13,13 @@ import { formatearImporte, importeLimpio, parseImporte } from './numeros.js';
 
 const COUNTDOWN_S = 10;
 
-export default function Paso4Confirmar({ doc, estado, onCambiar, onCargarOtro }) {
+export default function Paso4Confirmar({
+  doc,
+  estado,
+  onCambiar,
+  onCargarOtro,
+  siguienteEnCola = false,
+}) {
   const { sobre, modelo } = doc;
   const campos = estado.campos ?? {};
   const sug = estado.sugerencias;
@@ -146,8 +152,13 @@ export default function Paso4Confirmar({ doc, estado, onCambiar, onCargarOtro })
               >
                 ver el gasto en el edificio
               </Link>
-              <button className="text-sm text-green-800 underline hover:text-green-950" onClick={onCargarOtro}>
-                cargar otro documento
+              {/* B7: con cola viva, "siguiente" va directo al próximo
+                  documento listo sin pasar por la bandeja (§2.3). */}
+              <button
+                className="text-sm text-green-800 underline hover:text-green-950"
+                onClick={() => onCargarOtro(true)}
+              >
+                {siguienteEnCola ? 'siguiente documento de la cola →' : 'cargar otro documento'}
               </button>
             </div>
           </div>
@@ -202,7 +213,7 @@ export default function Paso4Confirmar({ doc, estado, onCambiar, onCargarOtro })
               </button>
               <button
                 className="text-sm text-neutral-400 hover:text-neutral-600"
-                onClick={onCargarOtro}
+                onClick={() => onCargarOtro(false)}
               >
                 cargar otro documento
               </button>

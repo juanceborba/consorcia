@@ -9,7 +9,7 @@
 //   plan, verificaciones) → modelo para Paso2 (ítems rehidratados por idx)
 //   GET /:id/sugerencias → proveedor (acción) + rubro (historial)
 //   POST /:id/confirmar → gasto real (+ deshacer = DELETE del gasto)
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { useEdificioStore } from '@/stores/edificio.store';
@@ -18,6 +18,7 @@ import Paso1Cola from './Paso1Cola.jsx';
 import Paso2Revisar from './Paso2Revisar.jsx';
 import Paso3Depurar from './Paso3Depurar.jsx';
 import Paso4Confirmar from './Paso4Confirmar.jsx';
+import { subirDocumento } from './api-ingesta.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -100,16 +101,133 @@ function gateDeSobre(sobre) {
   return 'manual';
 }
 
+// "3 de 8 ⌄" (EPIC-02 §2.3, B7): la cola del wizard arriba a la derecha,
+// para saltar de un documento a otro sin volver al paso ①. Los ítems
+// confirmados se muestran sellados; solo los 'listo' se pueden abrir.
+function ColaNav({ cola, actualId, onElegir }) {
+  const [abierto, setAbierto] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!abierto) return;
+    const onClick = (e) => {
+      if (!ref.current?.contains(e.target)) setAbierto(false);
+    };
+    window.addEventListener('mousedown', onClick);
+    return () => window.removeEventListener('mousedown', onClick);
+  }, [abierto]);
+
+  const indiceActual = cola.findIndex((it) => it.id === actualId);
+  const etiquetaEstado = {
+    subiendo: '…',
+    duplicado: 'duplicado',
+    error: 'error',
+    confirmado: '✓',
+  };
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        onClick={() => setAbierto((a) => !a)}
+        aria-expanded={abierto}
+        aria-label="Cola de documentos"
+        className="flex items-center gap-1 rounded border bg-white px-2 py-1 text-xs text-neutral-700 hover:bg-neutral-50"
+      >
+        <span className="tabular-nums">
+          {indiceActual >= 0 ? `${indiceActual + 1} de ${cola.length}` : `${cola.length} en cola`}
+        </span>
+        ⌄
+      </button>
+      {abierto && (
+        <ul className="absolute right-0 z-20 mt-1 w-72 rounded-lg border bg-white py-1 shadow-lg">
+          {cola.map((it, i) => {
+            const activo = it.id === actualId;
+            const clicable = it.estado === 'listo' && !activo;
+            return (
+              <li key={it.id}>
+                <button
+                  disabled={!clicable}
+                  onClick={() => {
+                    setAbierto(false);
+                    onElegir(it);
+                  }}
+                  className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs ${
+                    activo
+                      ? 'bg-amber-50 font-medium text-amber-900'
+                      : clicable
+                        ? 'text-neutral-700 hover:bg-neutral-50'
+                        : 'cursor-default text-neutral-400'
+                  }`}
+                >
+                  <span className="w-5 shrink-0 tabular-nums text-neutral-400">{i + 1}.</span>
+                  <span className="flex-1 truncate" title={it.archivo.name}>
+                    {it.archivo.name}
+                  </span>
+                  <span className="shrink-0">{etiquetaEstado[it.estado] ?? ''}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export default function MesaDeIngestaPage() {
   const { edificioId, setEdificioId } = useEdificioStore();
   const { edificios } = useEdificios();
   const [paso, setPaso] = useState(1);
   const [maxPaso, setMaxPaso] = useState(1);
-  // doc: { archivo, importacionId, sobre, paginaPt, pdfPage, pdfDoc }
+  // doc: { itemId, archivo, importacionId, sobre, pdfDoc, modelo, edificioId }
   const [doc, setDoc] = useState(null);
   const [estado, setEstado] = useState(null);
   const [cargandoDoc, setCargandoDoc] = useState(false);
   const [error, setError] = useState(null);
+
+  // B7 (§2.1/§2.3): la cola ES DEL WIZARD. Cada archivo entra y se sube
+  // apenas se suelta (paralelo real: se procesan mientras se revisa otro),
+  // y la cola sobrevive a los pasos ②-⑤ — ocho facturas sin volver a una
+  // lista vacía. El estado del wizard de cada documento se preserva por
+  // itemId: cambiar de documento y volver no pierde lo ya revisado.
+  const [cola, setCola] = useState([]); // [{id, archivo, estado, data?, error?}]
+  const estadosRef = useRef(new Map()); // itemId → estado del wizard
+  const secuenciaRef = useRef(0);
+
+  const encolar = useCallback(
+    async (archivos) => {
+      for (const archivo of archivos) {
+        const id = ++secuenciaRef.current;
+        setCola((c) => [...c, { id, archivo, estado: 'subiendo' }]);
+        try {
+          const data = await subirDocumento(edificioId, archivo);
+          setCola((c) =>
+            c.map((it) =>
+              it.id === id ? { ...it, estado: data.duplicado ? 'duplicado' : 'listo', data } : it,
+            ),
+          );
+        } catch (e) {
+          setCola((c) =>
+            c.map((it) => (it.id === id ? { ...it, estado: 'error', error: e.message } : it)),
+          );
+        }
+      }
+    },
+    [edificioId],
+  );
+
+  const forzar = async (item) => {
+    setCola((c) => c.map((it) => (it.id === item.id ? { ...it, estado: 'subiendo' } : it)));
+    try {
+      const data = await subirDocumento(edificioId, item.archivo, { forzar: true });
+      setCola((c) =>
+        c.map((it) => (it.id === item.id ? { ...it, estado: 'listo', data } : it)),
+      );
+    } catch (e) {
+      setCola((c) =>
+        c.map((it) => (it.id === item.id ? { ...it, estado: 'error', error: e.message } : it)),
+      );
+    }
+  };
 
   const gate = doc ? gateDeSobre(doc.sobre) : null;
 
@@ -144,29 +262,34 @@ export default function MesaDeIngestaPage() {
     setMaxPaso((m) => Math.max(m, n));
   };
 
-  // La cola (Paso1) avisa que un documento quedó procesado: se renderiza el
-  // archivo local con pdf.js (el PDF nunca tuvo que volver a bajarse). Las
-  // páginas se cargan on-demand en Paso2 (visor multi-página).
-  const onDocumentoListo = async ({ archivo, importacionId, sobre }) => {
+  // Abrir un documento de la cola: se renderiza el archivo local con pdf.js
+  // (el PDF nunca tuvo que volver a bajarse) y se RESTAURA el estado del
+  // wizard si ya se había revisado. Las páginas se cargan on-demand en Paso2.
+  // NO guarda el estado del doc saliente: eso lo decide el llamador.
+  const abrirDocumento = async (item) => {
     setCargandoDoc(true);
     setError(null);
     try {
+      const { archivo, data } = item;
+      const { importacionId, sobre } = data;
       let pdfDoc = null;
       if (sobre.documento.formato === 'pdf') {
         pdfDoc = await pdfjsLib.getDocument({ data: await archivo.arrayBuffer() }).promise;
       }
       const modelo = modeloDesdeSobre(sobre);
-      setDoc({ archivo, importacionId, sobre, pdfDoc, modelo, edificioId });
-      setEstado({
-        planConfirmado: false,
-        vencimientoConfirmado: false,
-        montoPromovido: null,
-        camposEditados: {},
-        campos: {},
-        proveedorNuevo: null,
-        gastoCreado: null,
-      });
-      setMaxPaso(2);
+      setDoc({ itemId: item.id, archivo, importacionId, sobre, pdfDoc, modelo, edificioId });
+      setEstado(
+        estadosRef.current.get(item.id) ?? {
+          planConfirmado: false,
+          vencimientoConfirmado: false,
+          montoPromovido: null,
+          camposEditados: {},
+          campos: {},
+          proveedorNuevo: null,
+          gastoCreado: null,
+        },
+      );
+      setMaxPaso((m) => Math.max(m, 2));
       setPaso(2);
     } catch (e) {
       setError(String(e?.message ?? e));
@@ -175,7 +298,37 @@ export default function MesaDeIngestaPage() {
     }
   };
 
-  const cargarOtro = () => {
+  // Cambiar de documento dejando el actual en 'listo' (dropdown de la cola,
+  // o "Revisar este documento" del paso 1): su estado del wizard se preserva.
+  const cambiarADocumento = (item) => {
+    if (doc && estado) estadosRef.current.set(doc.itemId, estado);
+    setDoc(null);
+    setEstado(null);
+    abrirDocumento(item);
+  };
+
+  // El siguiente documento listo de la cola (distinto del abierto), si hay.
+  const siguienteEnCola = cola.find((it) => it.estado === 'listo' && it.id !== doc?.itemId) ?? null;
+
+  // Paso ⑤ → el siguiente de la cola directo (§2.3: "sin volver a una
+  // lista"); si no quedan, a la bandeja de entrada. `confirmado` distingue
+  // salir tras crear el gasto (se marca y no se preserva nada) de abandonar
+  // la revisión (el doc queda 'listo' y su estado se preserva).
+  const cargarOtro = (confirmado = false) => {
+    const actual = doc;
+    if (actual && confirmado) {
+      setCola((c) =>
+        c.map((it) => (it.id === actual.itemId ? { ...it, estado: 'confirmado' } : it)),
+      );
+      estadosRef.current.delete(actual.itemId);
+    }
+    if (siguienteEnCola) {
+      if (!confirmado && actual && estado) estadosRef.current.set(actual.itemId, estado);
+      setDoc(null);
+      setEstado(null);
+      abrirDocumento(siguienteEnCola);
+      return;
+    }
     setDoc(null);
     setEstado(null);
     setPaso(1);
@@ -241,7 +394,16 @@ export default function MesaDeIngestaPage() {
             </button>
           );
         })}
-        <span className="ml-auto text-xs text-neutral-400">
+        <span className="ml-auto flex items-center gap-2 text-xs text-neutral-400">
+          {/* B7: la cola arriba a la derecha (§2.3: "3 de 8 ⌄"), para cambiar
+              de documento sin volver a la lista. */}
+          {paso > 1 && cola.length > 0 && (
+            <ColaNav
+              cola={cola}
+              actualId={doc?.itemId ?? null}
+              onElegir={cambiarADocumento}
+            />
+          )}
           {doc ? doc.sobre.tipologia.emisor?.nombre ?? 'emisor no reconocido' : 'cola de ingesta'}
         </span>
       </header>
@@ -249,8 +411,10 @@ export default function MesaDeIngestaPage() {
       <div className="min-h-0 flex-1">
         {paso === 1 && (
           <Paso1Cola
-            edificioId={edificioId}
-            onDocumentoListo={onDocumentoListo}
+            cola={cola}
+            onEncolar={encolar}
+            onForzar={forzar}
+            onElegir={cambiarADocumento}
             cargandoDoc={cargandoDoc}
           />
         )}
@@ -289,6 +453,7 @@ export default function MesaDeIngestaPage() {
             estado={estado}
             onCambiar={(patch) => setEstado((e) => ({ ...e, ...patch }))}
             onCargarOtro={cargarOtro}
+            siguienteEnCola={siguienteEnCola != null}
           />
         )}
       </div>
