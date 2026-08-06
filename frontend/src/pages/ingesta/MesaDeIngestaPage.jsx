@@ -41,13 +41,13 @@ function estimarAncho(texto, fontSize) {
 // crudo.positions, áreas con sus bandas, plan/vencUnico/total/verificación.
 // Tipología nueva (§10.2): sin áreas por anclas — los hallazgos de los
 // finders se presentan como áreas virtuales para que la mesa los confirme.
+// Las posiciones se conservan de TODAS las páginas (cada ítem trae `pagina`):
+// el visor pagina y el overlay filtra por la página en pantalla.
 function modeloDesdeSobre(sobre) {
-  const posiciones = (sobre.crudo.positions ?? [])
-    .filter((it) => it.pagina === 1)
-    .map((it) => ({
-      ...it,
-      ancho: it.ancho > 0 ? it.ancho : estimarAncho(it.texto, it.fontSize),
-    }));
+  const posiciones = (sobre.crudo.positions ?? []).map((it) => ({
+    ...it,
+    ancho: it.ancho > 0 ? it.ancho : estimarAncho(it.texto, it.fontSize),
+  }));
   const porIdx = new Map(posiciones.map((it) => [it.idx, it]));
   const estructura = sobre.estructura ?? {};
   const areas = (estructura.areas ?? []).map((a) => ({
@@ -145,22 +145,18 @@ export default function MesaDeIngestaPage() {
   };
 
   // La cola (Paso1) avisa que un documento quedó procesado: se renderiza el
-  // archivo local con pdf.js (el PDF nunca tuvo que volver a bajarse).
+  // archivo local con pdf.js (el PDF nunca tuvo que volver a bajarse). Las
+  // páginas se cargan on-demand en Paso2 (visor multi-página).
   const onDocumentoListo = async ({ archivo, importacionId, sobre }) => {
     setCargandoDoc(true);
     setError(null);
     try {
-      let pdfPage = null;
-      let paginaPt = null;
       let pdfDoc = null;
       if (sobre.documento.formato === 'pdf') {
         pdfDoc = await pdfjsLib.getDocument({ data: await archivo.arrayBuffer() }).promise;
-        pdfPage = await pdfDoc.getPage(1);
-        const vp = pdfPage.getViewport({ scale: 1 });
-        paginaPt = { ancho: vp.width, alto: vp.height };
       }
       const modelo = modeloDesdeSobre(sobre);
-      setDoc({ archivo, importacionId, sobre, pdfDoc, pdfPage, paginaPt, modelo, edificioId });
+      setDoc({ archivo, importacionId, sobre, pdfDoc, modelo, edificioId });
       setEstado({
         planConfirmado: false,
         vencimientoConfirmado: false,
@@ -260,8 +256,7 @@ export default function MesaDeIngestaPage() {
         )}
         {paso === 2 && doc && estado && (
           <Paso2Revisar
-            page={doc.pdfPage}
-            paginaPt={doc.paginaPt}
+            pdfDoc={doc.pdfDoc}
             archivo={doc.archivo}
             formato={doc.sobre.documento.formato}
             modelo={doc.modelo}

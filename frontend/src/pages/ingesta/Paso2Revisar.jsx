@@ -80,8 +80,7 @@ function resumenDe(area, modelo, estado) {
 }
 
 export default function Paso2Revisar({
-  page,
-  paginaPt,
+  pdfDoc,
   archivo,
   formato,
   modelo,
@@ -108,6 +107,12 @@ export default function Paso2Revisar({
   const [selectedIdx, setSelectedIdx] = useState(null);
   const [campoActivo, setCampoActivo] = useState(null); // key `${areaId}:${idx}`
   const [editandoKey, setEditandoKey] = useState(null); // edición inline abierta
+  // Visor multi-página: la página pdf.js se carga on-demand y se cachea;
+  // el overlay muestra solo los ítems de la página en pantalla.
+  const [paginaActual, setPaginaActual] = useState(1);
+  const [page, setPage] = useState(null);
+  const [paginaPt, setPaginaPt] = useState(null);
+  const paginasCacheRef = useRef(new Map());
   // El área que necesita atención viene abierta; el resto colapsa (§2.3).
   const areaAtencion = emisor.gate === 'monto' ? 'totales' : 'vencimientos';
   const [colapsadas, setColapsadas] = useState(
@@ -132,6 +137,34 @@ export default function Paso2Revisar({
     return () => window.removeEventListener('keydown', onKey);
   }, [campoActivo]);
 
+  // Carga de la página actual (cacheada). El token evita que una carga
+  // lenta de la página N-1 pise el estado si el usuario ya pasó a la N+1.
+  useEffect(() => {
+    if (!pdfDoc) return;
+    let vivo = true;
+    const cache = paginasCacheRef.current;
+    // Mientras carga y renderiza la página nueva, sin overlay: los rects del
+    // viewport anterior no corresponden a esta página.
+    setViewportSize(null);
+    (async () => {
+      if (!cache.has(paginaActual)) {
+        const pdfPage = await pdfDoc.getPage(paginaActual);
+        const vp = pdfPage.getViewport({ scale: 1 });
+        cache.set(paginaActual, {
+          pdfPage,
+          paginaPt: { ancho: vp.width, alto: vp.height },
+        });
+      }
+      if (!vivo) return;
+      const entrada = cache.get(paginaActual);
+      setPage(entrada.pdfPage);
+      setPaginaPt(entrada.paginaPt);
+    })();
+    return () => {
+      vivo = false;
+    };
+  }, [pdfDoc, paginaActual]);
+
   // Render del canvas cada vez que cambia page/scale (y al remontar el paso)
   useEffect(() => {
     if (!page || !canvasRef.current) return;
@@ -155,9 +188,14 @@ export default function Paso2Revisar({
     return () => renderTask?.cancel();
   }, [page, scale]);
 
+  // El overlay cubre TODOS los ítems de la página en pantalla (no solo los
+  // de áreas): cualquier texto es clickeable para la asignación manual. Son
+  // los mismos objetos que pueblan las áreas (por idx), así que el hover
+  // bidireccional sigue funcionando.
   const todosLosItems = useMemo(
-    () => (modelo ? [...modelo.areas.flatMap((a) => a.items), ...modelo.sinClasificar] : []),
-    [modelo],
+    () =>
+      modelo ? modelo.posiciones.filter((it) => it.pagina === paginaActual) : [],
+    [modelo, paginaActual],
   );
 
   const idxsActivos = useMemo(() => {
@@ -305,9 +343,35 @@ export default function Paso2Revisar({
           >
             +
           </button>
-          <span className="ml-auto text-xs text-neutral-500">
-            {emisor.nombre} · página 1 de {paginas}
-            {paginas > 1 ? ' (el prototipo procesa la 1)' : ''}
+          <span className="ml-auto flex items-center gap-1 text-xs text-neutral-500">
+            {emisor.nombre} ·
+            {paginas > 1 ? (
+              <>
+                <button
+                  className="rounded border bg-white px-1.5 py-0.5 disabled:opacity-40"
+                  disabled={paginaActual <= 1}
+                  onClick={() => setPaginaActual((p) => p - 1)}
+                  aria-label="Página anterior"
+                  title="Página anterior"
+                >
+                  ‹
+                </button>
+                <span className="tabular-nums">
+                  página {paginaActual} de {paginas}
+                </span>
+                <button
+                  className="rounded border bg-white px-1.5 py-0.5 disabled:opacity-40"
+                  disabled={paginaActual >= paginas}
+                  onClick={() => setPaginaActual((p) => p + 1)}
+                  aria-label="Página siguiente"
+                  title="Página siguiente"
+                >
+                  ›
+                </button>
+              </>
+            ) : (
+              <span className="tabular-nums">página 1 de 1</span>
+            )}
           </span>
         </div>
 
@@ -327,7 +391,9 @@ export default function Paso2Revisar({
           >
             {/* El canvas tiene que estar montado SIEMPRE (ver iteración 1). */}
             <canvas ref={canvasRef} className="absolute inset-0 block" />
-            {viewportSize && modelo.coordsDegradadas && (
+            {/* La degradación se mide sobre los ítems de la página 1
+                (PRD-05-08 §6.8): el aviso va solo ahí. */}
+            {viewportSize && paginaActual === 1 && modelo.coordsDegradadas && (
               <div className="absolute left-2 right-2 top-2 z-10 rounded border border-amber-400 bg-amber-50/95 px-3 py-2 text-xs text-amber-900">
                 ▲ Este documento no permite el resaltado exacto: la extracción devolvió
                 coordenadas degradadas ({modelo.pctFuera}% de los ítems fuera de página).
@@ -358,8 +424,11 @@ export default function Paso2Revisar({
                 })}
 
                 {/* Hover de área: atenuar el resto + resaltar la región.
-                    pointer-events-none: no tapa el PDF ni los rects. */}
-                {areaHover &&
+                    pointer-events-none: no tapa el PDF ni los rects. Las
+                    bandas se computaron sobre las anclas de la página 1:
+                    solo tienen sentido ahí. */}
+                {paginaActual === 1 &&
+                  areaHover &&
                   (() => {
                     const bandasVp = areaHover.bandas
                       .map((b) => bandaViewport(b, page, scale, paginaPt.ancho))
