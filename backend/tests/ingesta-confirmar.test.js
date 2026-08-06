@@ -122,6 +122,11 @@ describe('ingesta (S5-A): sugerencias y confirmación', { skip: !(await existeFi
   after(async () => {
     const impIds = [impEpeId, impAfipId].filter(Boolean);
     await prisma.auditLog.deleteMany({ where: { tabla: 'importacion', registroId: { in: impIds } } });
+    // El confirm ahora aprende (§10.3): las entradas de KB de los CUITs de
+    // esta suite también son residuo.
+    await prisma.emisorAprendido.deleteMany({
+      where: { cuit: { in: ['30-54578816-7', '20-27539406-9'] } },
+    });
     await prisma.gasto.deleteMany({ where: { edificioId } });
     await prisma.documento.deleteMany({ where: { edificioId } });
     await prisma.importacion.deleteMany({ where: { edificioId } });

@@ -631,6 +631,8 @@ Ningún camino termina en "formato no soportado" ni en una pantalla de entrenami
 
 ### 10.3 El entrenamiento es la confirmación
 
+> **Estado (2026-08-06): implementado.** Cada confirm aprende dentro de la misma transacción sellada: fingerprint del layout (labels estructurales + posiciones cuantizadas, **sin valores**), anclas por campo (máquina confirmada / click / corrección / campos semánticos del gasto localizados en el documento), identidad del emisor (CUIT ↔ nombre ↔ fingerprint) y resultado de verificaciones. Modelo `EmisorAprendido` (por organización); la lógica es pura en `services/docproc/kb.js` y la persistencia en `services/ingesta/kb.js`. En el upload, la KB reconoce por **CUIT en el texto** (salva los docs en fallback plain-text, que no tienen posiciones — validado con claro.pdf) o por **fingerprint** (similitud ≥ 0.6), y las anclas se re-juegan como campos con `estrategia: 'kb'` y confianza media — el humano revisa siempre (quedan en `partial`). El segundo documento de una tipología ya viene preconfigurado (validado e2e con INISOFT y con una tipología nueva sin posiciones). Suite: `tests/ingesta-kb.test.js` (6), total backend 313/313.
+
 No hay proceso de entrenamiento aparte: **cada confirmación es un evento de aprendizaje.** Al confirmar, el servicio persiste (además de lo de §5):
 
 | Se aprende | De dónde | Para qué |

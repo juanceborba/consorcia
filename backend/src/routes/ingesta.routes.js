@@ -57,6 +57,7 @@ import { EMISORES } from '../services/docproc/emisores.js';
 import { guardar, segmentoSeguro } from '../services/almacenamiento.js';
 import { accionProveedor, porHistorialDelProveedor } from '../services/ingesta/resolvers.js';
 import { destinoDe } from '../services/ingesta/registry/destinos.js';
+import { aprenderEnConfirmacion, cargarKb } from '../services/ingesta/kb.js';
 import { rubroUsable } from '../services/rubros.js';
 import { confirmarImportacionSchema } from '../schemas/ingesta.schema.js';
 
@@ -132,7 +133,11 @@ ingestaDeEdificioRouter.post(
       }
 
       // Decisión 1: procesamiento síncrono con el servicio agnóstico (§10.1).
-      const sobre = procesarDocumento(buffer, { nombre: originalname });
+      // La KB aprendida de la org (§10.3) viaja como datos: docproc no
+      // conoce la DB — reconoce emisores por CUIT o fingerprint y
+      // preconfigura campos con las anclas aprendidas.
+      const kb = await cargarKb(req.organizacionId);
+      const sobre = procesarDocumento(buffer, { nombre: originalname, kb });
 
       // Decisión 4: el original se guarda ya.
       const meta = await guardar(
@@ -156,10 +161,12 @@ ingestaDeEdificioRouter.post(
           estadoExtraccion: sobre.status,
           motivoRevision: sobre.reviewReason,
           emisorDetectado: sobre.tipologia.emisor?.id ?? null,
-          destinoDetectado: sobre.tipologia.emisor
-            ? (EMISORES[sobre.tipologia.emisor.id]?.destino ?? null)
-            : (sobre.tipologia.destinoSugerido ?? null),
+          destinoDetectado:
+            EMISORES[sobre.tipologia.emisor?.id]?.destino ??
+            sobre.tipologia.destinoSugerido ??
+            null,
           esTipologiaNueva: sobre.tipologia.esNueva,
+          layoutFingerprint: sobre.tipologia.fingerprint ?? null,
           camposDetectados: sobre.campos,
           // Decisión 3: el sobre entero es la evidencia.
           crudo: sobre,
@@ -411,6 +418,18 @@ router.post(
             camposEditados: camposEditados ?? null,
             entidadesCreadas,
           },
+        });
+
+        // §10.3: el entrenamiento ES la confirmación. Se aprende estructura
+        // (fingerprint del layout + anclas de los campos confirmados), nunca
+        // valores, dentro de la misma transacción sellada.
+        await aprenderEnConfirmacion(tx, {
+          organizacionId: req.organizacionId,
+          sobre,
+          camposEditados: camposEditados ?? null,
+          campos,
+          proveedor,
+          destino: imp.destinoDetectado,
         });
 
         await tx.auditLog.create({

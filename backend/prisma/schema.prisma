@@ -1203,6 +1203,38 @@ model Importacion {
   @@map("importaciones")
 }
 
+// KB de aprendizaje de la mesa de ingesta (EPIC-02 §10.3): cada confirmación
+// es un evento de aprendizaje. Se guarda ESTRUCTURA, nunca valores: el
+// fingerprint son labels + posiciones cuantizadas y las anclas son la
+// coordenada donde vivía cada campo confirmado. Por organización (el
+// compartido global se evalúa con revisión de privacidad, Ley 25.326).
+model EmisorAprendido {
+  id             String   @id @default(uuid())
+  organizacionId String   @map("organizacion_id")
+
+  // Identidad del emisor: CUIT ↔ nombre ↔ fingerprint de layout
+  huella         String?  // hash del fingerprint (null si el doc no tiene posiciones, ej. fallback plain-text)
+  cuit           String?  // con guiones, como quedó en el proveedor confirmado
+  nombre         String?  // razón social confirmada por el humano
+  destino        String?  // id del registry de destinos (factura-servicio, comprobante-afip…)
+
+  // Lo aprendido (sin valores)
+  fingerprint    Json?    // [{ t, x, y }]: labels estructurales normalizados + posición cuantizada
+  anclas         Json     @default("[]") // [{ campo, pagina, x, y, label?, origen, estrategia? }]
+
+  // Calidad por emisor (§10.3): cuántas confirmaciones y cómo cerraron las verificaciones
+  confirmaciones Int      @default(1)
+  verificaciones Json?    // último resultado de las verificaciones estructurales (plan=total…)
+
+  // Timestamps
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  @@unique([organizacionId, huella])
+  @@index([organizacionId, cuit])
+  @@map("emisores_aprendidos")
+}
+
 // ==========================================
 // AUDITORÍA
 // ==========================================

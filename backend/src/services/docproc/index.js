@@ -23,6 +23,7 @@ import * as anydoc from '@firecrawl/anydoc';
 import { detectarFormato, esImagen } from './formato.js';
 import { EMISORES, detectarEmisor, detectarTipologia, CAMPOS_GENERICOS_AFIP } from './emisores.js';
 import { asignarItems } from './areas.js';
+import { coincidirKb, extraerConAnclas, fingerprintLayout, huellaDe } from './kb.js';
 import {
   paresDetalle,
   paresVencimientos,
@@ -131,7 +132,7 @@ function sobreImagen(nombre, buffer, formato) {
   };
 }
 
-function procesarPdf(nombre, buffer) {
+function procesarPdf(nombre, buffer, kb = []) {
   const sobre = sobreBase({ nombre, buffer, formato: 'pdf' });
   sobre.documento.motor = 'pdf-inspector';
   sobre.documento.capa = '1a';
@@ -190,10 +191,27 @@ function procesarPdf(nombre, buffer) {
     }
   }
 
-  // Tipología: emisor por KB semilla (§10.3: después, por lo aprendido).
+  // Tipología: primero la KB semilla. Si el emisor es desconocido —o conocido
+  // pero sin estructura declarada (áreas vacías, ej. inisoft)— se consulta la
+  // KB APRENDIDA (§10.3): identidad por CUIT en el texto (no necesita
+  // posiciones) o por fingerprint de layout (estructura, sin valores).
   // Sin emisor, la TIPOLOGÍA se detecta por señales estructurales (§10.2).
-  const emisor = textos.length > 0 ? detectarEmisor(textos) : null;
-  const destinoSugerido = emisor ? null : textos.length > 0 ? detectarTipologia(textos) : null;
+  const emisorSemilla = textos.length > 0 ? detectarEmisor(textos) : null;
+  const fingerprint = textos.length > 0 ? fingerprintLayout(textos) : null;
+  const huella = huellaDe(fingerprint);
+  const fpInfo = huella ? { huella, labels: fingerprint.length } : null;
+  const textoPlano = sobre.crudo.markdown ?? sobre.crudo.text ?? '';
+  const sinEstructuraDeclarada = !emisorSemilla || (emisorSemilla.areas?.length ?? 0) === 0;
+  const kbMatch =
+    sinEstructuraDeclarada && kb.length > 0
+      ? coincidirKb({ texto: textoPlano, items: textos }, kb)
+      : null;
+  const emisor = emisorSemilla;
+  const destinoSugerido = emisorSemilla
+    ? null
+    : textos.length > 0
+      ? detectarTipologia(textos)
+      : null;
 
   // Los finders agnósticos corren SIEMPRE (emisor conocido o no).
   const total = textos.length > 0 ? buscarTotalComprobante(textos) : null;
@@ -214,12 +232,30 @@ function procesarPdf(nombre, buffer) {
         notaVencimiento: emisor.notaVencimiento ?? null,
       },
       destinoSugerido: null,
-      fingerprint: null, // §10.3: se computa con la KB de aprendizaje (S5-A no la tiene aún)
+      fingerprint: fpInfo,
       confianzaTipologia: 'alta',
+    };
+  } else if (kbMatch) {
+    // Emisor reconocido por lo aprendido (§10.2 camino 1 con KB, §10.3).
+    if (textos.length > 0) proveedorGenerico = extraerLabelValor(textos, CAMPOS_GENERICOS_AFIP);
+    sobre.tipologia = {
+      esNueva: false,
+      emisor: {
+        id: `kb:${kbMatch.entrada.huella ?? kbMatch.entrada.cuit}`,
+        nombre: kbMatch.entrada.nombre,
+        cuit: kbMatch.entrada.cuit,
+        aprendido: true,
+        via: kbMatch.via,
+        confirmaciones: kbMatch.entrada.confirmaciones,
+      },
+      destinoSugerido: kbMatch.entrada.destino ?? destinoSugerido,
+      fingerprint: fpInfo,
+      confianzaTipologia: kbMatch.via === 'cuit' || kbMatch.score >= 0.85 ? 'alta' : 'media',
     };
   } else {
     if (textos.length > 0) proveedorGenerico = extraerLabelValor(textos, CAMPOS_GENERICOS_AFIP);
     sobre.tipologia.destinoSugerido = destinoSugerido;
+    sobre.tipologia.fingerprint = fpInfo;
     sobre.tipologia.confianzaTipologia = total || vencUnico ? 'media' : 'baja';
   }
 
@@ -274,14 +310,25 @@ function procesarPdf(nombre, buffer) {
       origen: 'maquina',
     });
   }
+  // Anclas aprendidas (§10.3): replay de las posiciones que el humano
+  // confirmó en documentos anteriores del mismo emisor. No pisan lo que los
+  // finders/estrategias ya produjeron — suman lo que falta.
+  if (kbMatch && textos.length > 0) {
+    for (const c of extraerConAnclas(textos, kbMatch.entrada.anclas)) {
+      if (!campos.some((x) => x.nombre === c.nombre)) campos.push(c);
+    }
+  }
   sobre.campos = campos;
 
-  // Estado del resultado (§8.1).
+  // Estado del resultado (§8.1). Lo aprendido por KB queda en 'partial':
+  // las anclas son replay con confianza media — el humano revisa siempre.
   const tieneCriticos = campos.some((c) => c.nombre === 'monto' || c.nombre === 'planVencimientos');
   sobre.status = tieneCriticos ? (emisor ? 'complete' : 'partial') : campos.length > 0 ? 'partial' : 'manual_review_required';
   sobre.requiresManualReview = sobre.status !== 'complete';
   if (sobre.status === 'partial' && !emisor) {
-    sobre.reviewReason = 'Documento nuevo: detectamos algunos campos, pero no conocemos este emisor. Aprendemos de tu revisión.';
+    sobre.reviewReason = kbMatch
+      ? `Reconocemos este emisor por ${kbMatch.entrada.confirmaciones} confirmación(es) anterior(es): los campos vienen preconfigurados de lo aprendido, revisalos.`
+      : 'Documento nuevo: detectamos algunos campos, pero no conocemos este emisor. Aprendemos de tu revisión.';
   }
   return sobre;
 }
@@ -303,8 +350,10 @@ function procesarOffice(nombre, buffer) {
   return sobre;
 }
 
-// Punto de entrada único del servicio (§10.1).
-export function procesarDocumento(buffer, { nombre = 'documento' } = {}) {
+// Punto de entrada único del servicio (§10.1). `kb` es la base de
+// conocimiento aprendida de la organización (§10.3): datos planos cargados
+// por la integración (services/ingesta/kb.js) — docproc no conoce la DB.
+export function procesarDocumento(buffer, { nombre = 'documento', kb = [] } = {}) {
   const formato = detectarFormato(buffer);
   if (formato === null) {
     return {
@@ -316,5 +365,5 @@ export function procesarDocumento(buffer, { nombre = 'documento' } = {}) {
   }
   if (esImagen(formato)) return sobreImagen(nombre, buffer, formato);
   if (formato === 'zip-office') return procesarOffice(nombre, buffer);
-  return procesarPdf(nombre, buffer);
+  return procesarPdf(nombre, buffer, kb);
 }
