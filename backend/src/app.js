@@ -23,6 +23,7 @@ import fondoReservaRoutes from './routes/fondo-reserva.routes.js';
 import recibosRoutes from './routes/recibos.routes.js';
 import meRoutes from './routes/me.routes.js';
 import invitacionesRoutes from './routes/invitaciones.routes.js';
+import ingestaRoutes from './routes/ingesta.routes.js';
 import { errorHandler, rutaNoEncontrada } from './middleware/error.middleware.js';
 
 const app = express();
@@ -113,6 +114,10 @@ app.use('/api/me', meRoutes);
 // Activación por invitación (S4-02) — público: el token del link es la
 // credencial, el invitado todavía no tiene sesión.
 app.use('/api/invitaciones', invitacionesRoutes);
+
+// Mesa de Ingesta (S5-A, EPIC-02): operaciones sobre una importación ya
+// identificada. El upload vive bajo /api/edificios/:id/ingesta/documentos.
+app.use('/api/ingesta', ingestaRoutes);
 
 // 404 para rutas /api no matcheadas + handler central de errores
 app.use('/api', rutaNoEncontrada);

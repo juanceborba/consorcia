@@ -315,6 +315,7 @@ model Edificio {
   tickets         Ticket[]
   comunicaciones  Comunicacion[]
   documentos      Documento[]
+  importaciones   Importacion[]
 
   // Timestamps
   createdAt       DateTime @default(now()) @map("created_at")
@@ -1142,6 +1143,64 @@ model Documento {
   @@index([organizacionId, edificioId])
   @@index([organizacionId, tipo])
   @@map("documentos")
+}
+
+// ==========================================
+// INGESTA DOCUMENTAL (EPIC-02 §5, S5-A)
+// ==========================================
+//
+// El eslabón de la ingesta en la auditoría: quién subió, qué detectó la
+// máquina, qué corrigió el humano y quién confirmó. `camposDetectados` y
+// `crudo` son la evidencia reproducible (Ley 941); `camposEditados` es el
+// diff máquina vs humano — la medición continua de la calidad del extractor.
+// `subidoPor` ≠ `confirmadoPor`: un asistente carga, el administrador confirma.
+model Importacion {
+  id              String   @id @default(uuid())
+  organizacionId  String   @map("organizacion_id")
+  edificioId      String   @map("edificio_id")
+
+  // El archivo
+  hashArchivo     String   @map("hash_archivo") // SHA-256: gate de duplicados
+  nombreArchivo   String   @map("nombre_archivo")
+  formatoDetectado String? @map("formato_detectado") // por magic bytes, nunca por extensión
+  tamanoBytes     Int      @map("tamano_bytes")
+  storageDriver   String?  @map("storage_driver")
+  storageKey      String?  @map("storage_key")
+
+  // La máquina (sobre normalizado de EPIC-02 §10.1 / PRD-05-08 §8.2)
+  motor           String?  // 'pdf-inspector' | 'anydoc' | 'ocr-service'
+  capa            String?  // '1a' | '1b' | '2'
+  rutaExtraccion  String?  @map("ruta_extraccion") // 'markdown'|'plain-text'|'positions'|'grid'|'vlm'
+  estadoExtraccion String  @map("estado_extraccion") // 'complete'|'partial'|'manual_review_required'|'unsupported_format'
+  motivoRevision  String?  @map("motivo_revision") // en castellano, mostrable
+  destinoDetectado String? @map("destino_detectado") // id del registry de destinos
+  emisorDetectado String?  @map("emisor_detectado") // id del emisor (KB de docproc)
+  esTipologiaNueva Boolean @default(true) @map("es_tipologia_nueva")
+  layoutFingerprint Json?  @map("layout_fingerprint") // §10.3: labels + posiciones, sin valores
+  camposDetectados Json?   @map("campos_detectados") // [{nombre, valor, confianza, provenance, estrategia}]
+  crudo           Json?    // { markdown?, text?, positions? } — para reproceso
+
+  // El humano
+  subidoPor       String   @map("subido_por")
+  origenUpload    String   @default("archivo") @map("origen_upload") // 'archivo'|'camara'|'portapapeles'|'email'
+  confirmadoPor   String?  @map("confirmado_por")
+  confirmadoAt    DateTime? @map("confirmado_at")
+  camposEditados  Json?    @map("campos_editados") // diff campo por campo, máquina vs humano
+  estado          String   @default("borrador") // 'borrador'|'confirmada'|'descartada'
+  entidadesCreadas Json?   @map("entidades_creadas") // [{entidad, id}]
+  motivoDescarte  String?  @map("motivo_descarte")
+
+  // Relaciones
+  edificio        Edificio @relation(fields: [edificioId], references: [id])
+
+  // Timestamps
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@index([organizacionId, edificioId])
+  @@index([organizacionId, edificioId, hashArchivo])
+  @@index([organizacionId, estado])
+  @@map("importaciones")
 }
 
 // ==========================================
