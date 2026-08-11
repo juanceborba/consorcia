@@ -19,6 +19,7 @@ import Paso2Revisar from './Paso2Revisar.jsx';
 import Paso3Depurar from './Paso3Depurar.jsx';
 import Paso4Confirmar from './Paso4Confirmar.jsx';
 import { subirDocumento } from './api-ingesta.js';
+import { parseImporte } from './numeros.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -335,6 +336,50 @@ export default function MesaDeIngestaPage() {
     setMaxPaso(1);
   };
 
+  // B10 (§2.3): atajos de teclado, el usuario diario los aprende.
+  //   Enter         acepta el valor detectado (el gate pendiente de ②) y avanza
+  //   ⌘↵ / Ctrl+↵   avanza de paso (respeta los gates); en ⑤ crea el gasto
+  //   ← / →         anterior / siguiente documento de la cola
+  // Nunca mientras se tipea o con foco en un botón (Enter ahí hace click nativo).
+  useEffect(() => {
+    const enInteractivo = (t) =>
+      t?.closest?.('input, textarea, select, [contenteditable], button, a');
+    const listos = cola.filter((it) => it.estado === 'listo');
+    const onKey = (e) => {
+      if (enInteractivo(e.target)) return;
+
+      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+        if ((paso === 2 || paso === 3) && gateDe(paso)) irA(paso + 1);
+        return; // en ⑤ crea el gasto: lo maneja Paso4 (tiene el estado del envío)
+      }
+
+      if (e.key === 'Enter' && paso === 2 && estado && doc) {
+        if (gate === 'plan' && !estado.planConfirmado) {
+          setEstado((s) => ({ ...s, planConfirmado: true }));
+        } else if (gate === 'vencimiento' && !estado.vencimientoConfirmado) {
+          setEstado((s) => ({ ...s, vencimientoConfirmado: true }));
+        } else if (gate === 'monto' && estado.montoPromovido == null && doc.modelo.total) {
+          setEstado((s) => ({ ...s, montoPromovido: parseImporte(doc.modelo.total.valor) }));
+        } else if (gateDe(2)) {
+          irA(3); // aceptado: avanza
+        }
+        return;
+      }
+
+      if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && paso > 1 && doc) {
+        const idx = listos.findIndex((it) => it.id === doc.itemId);
+        const destino = e.key === 'ArrowRight' ? listos[idx + 1] : listos[idx - 1];
+        if (destino) {
+          e.preventDefault();
+          cambiarADocumento(destino);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paso, estado, gate, doc, cola, maxPaso]);
+
   if (!edificioId) {
     return (
       <div className="flex h-screen items-center justify-center bg-neutral-100">
@@ -469,6 +514,10 @@ export default function MesaDeIngestaPage() {
             </button>
           </div>
           <div className="flex items-center gap-3">
+            {/* B10: los atajos a la vista, el usuario diario los aprende (§2.3) */}
+            <span className="hidden text-[11px] text-neutral-400 md:inline">
+              Enter acepta y avanza · ⌘↵ siguiente paso · ←→ documentos
+            </span>
             {motivoGate(paso) && (
               <span className="text-xs text-amber-700">ⓘ {motivoGate(paso)}</span>
             )}

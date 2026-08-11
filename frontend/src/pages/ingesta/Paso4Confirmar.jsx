@@ -128,6 +128,19 @@ export default function Paso4Confirmar({
     }
   };
 
+  // B10: ⌘↵ / Ctrl+↵ crea el gasto (el atajo global de la mesa frena en ⑤:
+  // el estado del envío vive acá). Nunca mientras se tipea.
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key !== 'Enter' || (!e.metaKey && !e.ctrlKey)) return;
+      if (e.target?.closest?.('input, textarea, select, [contenteditable]')) return;
+      if (creado || enviando || faltantes.length > 0) return;
+      confirmar();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
   return (
     <div className="h-full overflow-auto bg-neutral-50">
       <div className="mx-auto max-w-2xl p-8">
