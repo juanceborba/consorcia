@@ -11,6 +11,7 @@
 // en la edición: es la baja/rehabilitación lógica del soft delete.
 
 import { z } from 'zod';
+import { CONDICIONES_IVA } from '../services/docproc/emisores.js';
 
 export const CUIT_REGEX = /^\d{2}-\d{8}-\d$/;
 
@@ -23,6 +24,9 @@ const opcional = (schema) =>
 const camposProveedor = {
   razonSocial: z.string().trim().min(2, 'razón social: mínimo 2 caracteres').max(200),
   cuit: opcional(z.string().trim().regex(CUIT_REGEX, 'CUIT inválido: formato 30-12345678-9')),
+  // Normalizada: solo los códigos AFIP canónicos (docproc/emisores.js), nunca
+  // texto libre — la Mesa de Ingesta la extrae y normaliza del comprobante.
+  condicionIva: opcional(z.enum(CONDICIONES_IVA, { message: 'condición IVA inválida' })),
   email: opcional(z.string().trim().email('email inválido').max(200)),
   telefono: opcional(z.string().trim().max(50)),
   direccion: opcional(z.string().trim().max(200)),

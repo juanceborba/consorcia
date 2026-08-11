@@ -29,6 +29,7 @@ import { Loader2, MoreHorizontal, Plus, Search, Truck } from 'lucide-react';
 import { api } from '@/lib/api';
 import { queryKeys } from '@/lib/query-keys';
 import { opcionesPlanas } from '@/lib/rubro-schema';
+import { etiquetaCondicionIva } from '@/lib/proveedor-schema';
 import { useProveedores } from '@/hooks/useProveedores';
 import { useRubros } from '@/hooks/useRubros';
 import { SIN_ROLES, useAuthStore } from '@/stores/auth.store';
@@ -198,6 +199,14 @@ export default function ProveedoresPage() {
         header: 'CUIT',
         cell: (info) => (
           <span className="tabular-nums">{info.getValue() ?? '—'}</span>
+        ),
+      }),
+      columnHelper.accessor('condicionIva', {
+        header: 'Cond. IVA',
+        cell: (info) => (
+          <span className="text-sm text-muted-foreground">
+            {etiquetaCondicionIva(info.getValue()) ?? '—'}
+          </span>
         ),
       }),
       columnHelper.accessor((p) => p, {
