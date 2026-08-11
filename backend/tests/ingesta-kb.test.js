@@ -19,7 +19,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { levantarApp, cerrarApp, apiFetch, login, prisma } from './helpers.js';
+import { levantarApp, cerrarApp, cerrarConexiones, apiFetch, login, prisma } from './helpers.js';
 import { raizStorage } from '../src/services/almacenamiento.js';
 import { procesarDocumento } from '../src/services/docproc/index.js';
 import { construirEntradaKb, coincidirKb } from '../src/services/docproc/kb.js';
@@ -54,7 +54,12 @@ async function subir(baseUrl, edificioId, archivo, { token, forzar = false } = {
   return { status: res.status, data: await res.json().catch(() => null) };
 }
 
-describe('ingesta (§10.3): KB de aprendizaje', { skip: !(await existeFixtures()) }, () => {
+// Sin fixtures (CI) la suite se saltea ENTERA: cerrar las conexiones que
+// los imports ya abrieron o el proceso queda colgado (ver helpers.js).
+const HAY_FIXTURES = await existeFixtures();
+if (!HAY_FIXTURES) await cerrarConexiones();
+
+describe('ingesta (§10.3): KB de aprendizaje', { skip: !HAY_FIXTURES }, () => {
   let server;
   let baseUrl;
   let admin;

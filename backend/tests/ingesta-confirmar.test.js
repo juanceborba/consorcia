@@ -20,7 +20,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { levantarApp, cerrarApp, apiFetch, login, prisma } from './helpers.js';
+import { levantarApp, cerrarApp, cerrarConexiones, apiFetch, login, prisma } from './helpers.js';
 import { raizStorage } from '../src/services/almacenamiento.js';
 
 const SUFIJO = randomUUID().slice(0, 8);
@@ -46,7 +46,12 @@ async function subir(baseUrl, edificioId, archivo, { token, forzar = false } = {
   return { status: res.status, data: await res.json().catch(() => null) };
 }
 
-describe('ingesta (S5-A): sugerencias y confirmación', { skip: !(await existeFixtures()) }, () => {
+// Sin fixtures (CI) la suite se saltea ENTERA: cerrar las conexiones que
+// los imports ya abrieron o el proceso queda colgado (ver helpers.js).
+const HAY_FIXTURES = await existeFixtures();
+if (!HAY_FIXTURES) await cerrarConexiones();
+
+describe('ingesta (S5-A): sugerencias y confirmación', { skip: !HAY_FIXTURES }, () => {
   let server;
   let baseUrl;
   let admin;

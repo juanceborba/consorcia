@@ -21,7 +21,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { levantarApp, cerrarApp, apiFetch, login, prisma } from './helpers.js';
+import { levantarApp, cerrarApp, cerrarConexiones, apiFetch, login, prisma } from './helpers.js';
 import { raizStorage } from '../src/services/almacenamiento.js';
 
 const SUFIJO = randomUUID().slice(0, 8);
@@ -51,7 +51,13 @@ async function subir(baseUrl, edificioId, archivo, { token, forzar = false } = {
   return { status: res.status, data: await res.json().catch(() => null) };
 }
 
-describe('ingesta (S5-A): upload + procesamiento', { skip: !(await existeFixtures()) }, () => {
+// Sin fixtures (CI) la suite se saltea ENTERA: el `after()` no corre y las
+// conexiones que los imports ya abrieron (Redis conecta eager) retendrían el
+// proceso para siempre — hay que cerrarlas acá (CI, 2026-08-11).
+const HAY_FIXTURES = await existeFixtures();
+if (!HAY_FIXTURES) await cerrarConexiones();
+
+describe('ingesta (S5-A): upload + procesamiento', { skip: !HAY_FIXTURES }, () => {
   let server;
   let baseUrl;
   let admin;
