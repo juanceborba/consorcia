@@ -172,6 +172,13 @@ const CAMPOS = {
     select: { id: true, numero: true, cuotasTotal: true, periodo: true, monto: true },
     orderBy: { numero: 'asc' },
   },
+  // El/los comprobantes bindeados por la Mesa de Ingesta (EPIC-02): el form
+  // de edición los muestra como referencia y los abre vía
+  // GET /api/documentos/:id/archivo.
+  documentos: {
+    select: { id: true, nombre: true, mimeType: true, tamaño: true },
+    orderBy: { createdAt: 'asc' },
+  },
 };
 
 // Decisión 6: el monto sale como string, nunca como número.

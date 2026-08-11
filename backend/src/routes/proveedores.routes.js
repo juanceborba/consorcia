@@ -88,6 +88,7 @@ const CAMPOS = {
   organizacionId: true,
   razonSocial: true,
   cuit: true,
+  condicionIva: true,
   email: true,
   telefono: true,
   direccion: true,

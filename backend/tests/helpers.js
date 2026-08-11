@@ -27,6 +27,15 @@ export async function cerrarApp(server) {
   await redis.quit();
 }
 
+// Para suites que se SALTEAN enteras (fixtures reales ausentes en CI): los
+// imports ya abrieron Redis (ioredis conecta eager, con retry infinito) y
+// Prisma, y el `after()` nunca corre — sin cerrarlos el proceso hijo no
+// termina y el runner queda colgado para siempre (CI, 2026-08-11).
+export async function cerrarConexiones() {
+  await prisma.$disconnect();
+  await redis.quit();
+}
+
 // fetch con JSON; devuelve { status, data } (data es null si no hay body).
 export async function apiFetch(baseUrl, path, { method = 'GET', body, token } = {}) {
   const res = await fetch(`${baseUrl}${path}`, {

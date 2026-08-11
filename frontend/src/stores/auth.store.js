@@ -32,6 +32,15 @@ async function authFetch(path, body) {
   return data;
 }
 
+// Single-flight del refresh (bug de la sesión que "se pierde"): el access
+// token dura 15m y el backend ROTA el refresh token en cada /refresh (el
+// anterior queda invalidado). Una pantalla que dispara N queries con el
+// access vencido cosecha N 401 y, sin esto, N refreshes EN PARALELO con el
+// mismo refreshToken: el primero rota, los demás reciben REFRESH_INVALIDO y
+// ejecutan el set() que limpia la sesión entera. Con una promesa compartida,
+// todos los 401 esperan el MISMO refresh y reintentan con el token nuevo.
+let refreshEnCurso = null;
+
 export const useAuthStore = create()(
   persist(
     (set, get) => ({
@@ -74,17 +83,26 @@ export const useAuthStore = create()(
 
       // POST /api/auth/refresh → renueva los tokens. Devuelve true si funcionó;
       // si falla, limpia la sesión (RequireAuth redirige a /login).
+      // Single-flight: ver `refreshEnCurso` arriba.
       async refresh() {
-        const { refreshToken } = get();
-        if (!refreshToken) return false;
-        try {
-          const data = await authFetch('/api/auth/refresh', { refreshToken });
-          set({ accessToken: data.accessToken, refreshToken: data.refreshToken });
-          return true;
-        } catch {
-          set({ user: null, accessToken: null, refreshToken: null });
-          return false;
-        }
+        if (refreshEnCurso) return refreshEnCurso;
+        refreshEnCurso = (async () => {
+          const { refreshToken } = get();
+          if (!refreshToken) return false;
+          try {
+            const data = await authFetch('/api/auth/refresh', { refreshToken });
+            set({ accessToken: data.accessToken, refreshToken: data.refreshToken });
+            return true;
+          } catch {
+            set({ user: null, accessToken: null, refreshToken: null });
+            return false;
+          } finally {
+            // Se limpia ANTES de que los awaiters retomen: el próximo 401
+            // posterior a este refresh dispara uno nuevo con el token rotado.
+            refreshEnCurso = null;
+          }
+        })();
+        return refreshEnCurso;
       },
     }),
     { name: 'consorcia-auth' },

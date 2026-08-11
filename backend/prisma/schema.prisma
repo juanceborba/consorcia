@@ -315,6 +315,7 @@ model Edificio {
   tickets         Ticket[]
   comunicaciones  Comunicacion[]
   documentos      Documento[]
+  importaciones   Importacion[]
 
   // Timestamps
   createdAt       DateTime @default(now()) @map("created_at")
@@ -407,6 +408,11 @@ model Proveedor {
   //   CREATE UNIQUE INDEX proveedores_cuit_org_unique
   //     ON proveedores (organizacion_id, cuit) WHERE cuit IS NOT NULL;
   cuit            String?
+  // Condición frente al IVA NORMALIZADA (códigos AFIP canónicos:
+  // responsable_inscripto / responsable_no_inscripto / monotributo / exento /
+  // no_responsable / consumidor_final). La extrae la Mesa de Ingesta del
+  // comprobante (EPIC-02 §3.6) y el alta en línea la persiste.
+  condicionIva    String?  @map("condicion_iva")
   email           String?
   telefono        String?
   direccion       String?
@@ -532,6 +538,9 @@ model Gasto {
   esquemaReparto  EsquemaReparto? @relation(fields: [esquemaRepartoId], references: [id], onDelete: Restrict)
   liquidaciones   LiquidacionDetalle[]
   cuotas          GastoCuota[]
+  // Los comprobantes subidos por la Mesa de Ingesta (EPIC-02): el gasto queda
+  // bindeado al documento que lo originó — referencia permanente (Ley 941).
+  documentos      Documento[]
 
   // Timestamps
   createdAt       DateTime @default(now()) @map("created_at")
@@ -1134,6 +1143,12 @@ model Documento {
 
   // Relaciones
   edificio        Edificio @relation(fields: [edificioId], references: [id])
+  // El gasto que este documento comprueba (Mesa de Ingesta). Opcional: hay
+  // documentos sin gasto detrás (actas, reglamentos — PRD-03-04). SetNull
+  // explícito: es el default de una relación opcional y `migrate diff`
+  // marca deriva si no se declara (ver esquemaReparto en Gasto).
+  gastoId         String?  @map("gasto_id")
+  gasto           Gasto?   @relation(fields: [gastoId], references: [id], onDelete: SetNull)
 
   // Timestamps
   createdAt       DateTime @default(now()) @map("created_at")
@@ -1141,7 +1156,98 @@ model Documento {
 
   @@index([organizacionId, edificioId])
   @@index([organizacionId, tipo])
+  @@index([gastoId])
   @@map("documentos")
+}
+
+// ==========================================
+// INGESTA DOCUMENTAL (EPIC-02 §5, S5-A)
+// ==========================================
+//
+// El eslabón de la ingesta en la auditoría: quién subió, qué detectó la
+// máquina, qué corrigió el humano y quién confirmó. `camposDetectados` y
+// `crudo` son la evidencia reproducible (Ley 941); `camposEditados` es el
+// diff máquina vs humano — la medición continua de la calidad del extractor.
+// `subidoPor` ≠ `confirmadoPor`: un asistente carga, el administrador confirma.
+model Importacion {
+  id              String   @id @default(uuid())
+  organizacionId  String   @map("organizacion_id")
+  edificioId      String   @map("edificio_id")
+
+  // El archivo
+  hashArchivo     String   @map("hash_archivo") // SHA-256: gate de duplicados
+  nombreArchivo   String   @map("nombre_archivo")
+  formatoDetectado String? @map("formato_detectado") // por magic bytes, nunca por extensión
+  tamanoBytes     Int      @map("tamano_bytes")
+  storageDriver   String?  @map("storage_driver")
+  storageKey      String?  @map("storage_key")
+
+  // La máquina (sobre normalizado de EPIC-02 §10.1 / PRD-05-08 §8.2)
+  motor           String?  // 'pdf-inspector' | 'anydoc' | 'ocr-service'
+  capa            String?  // '1a' | '1b' | '2'
+  rutaExtraccion  String?  @map("ruta_extraccion") // 'markdown'|'plain-text'|'positions'|'grid'|'vlm'
+  estadoExtraccion String  @map("estado_extraccion") // 'complete'|'partial'|'manual_review_required'|'unsupported_format'
+  motivoRevision  String?  @map("motivo_revision") // en castellano, mostrable
+  destinoDetectado String? @map("destino_detectado") // id del registry de destinos
+  emisorDetectado String?  @map("emisor_detectado") // id del emisor (KB de docproc)
+  esTipologiaNueva Boolean @default(true) @map("es_tipologia_nueva")
+  layoutFingerprint Json?  @map("layout_fingerprint") // §10.3: labels + posiciones, sin valores
+  camposDetectados Json?   @map("campos_detectados") // [{nombre, valor, confianza, provenance, estrategia}]
+  crudo           Json?    // { markdown?, text?, positions? } — para reproceso
+
+  // El humano
+  subidoPor       String   @map("subido_por")
+  origenUpload    String   @default("archivo") @map("origen_upload") // 'archivo'|'camara'|'portapapeles'|'email'
+  confirmadoPor   String?  @map("confirmado_por")
+  confirmadoAt    DateTime? @map("confirmado_at")
+  camposEditados  Json?    @map("campos_editados") // diff campo por campo, máquina vs humano
+  estado          String   @default("borrador") // 'borrador'|'confirmada'|'descartada'
+  entidadesCreadas Json?   @map("entidades_creadas") // [{entidad, id}]
+  motivoDescarte  String?  @map("motivo_descarte")
+
+  // Relaciones
+  edificio        Edificio @relation(fields: [edificioId], references: [id])
+
+  // Timestamps
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@index([organizacionId, edificioId])
+  @@index([organizacionId, edificioId, hashArchivo])
+  @@index([organizacionId, estado])
+  @@map("importaciones")
+}
+
+// KB de aprendizaje de la mesa de ingesta (EPIC-02 §10.3): cada confirmación
+// es un evento de aprendizaje. Se guarda ESTRUCTURA, nunca valores: el
+// fingerprint son labels + posiciones cuantizadas y las anclas son la
+// coordenada donde vivía cada campo confirmado. Por organización (el
+// compartido global se evalúa con revisión de privacidad, Ley 25.326).
+model EmisorAprendido {
+  id             String   @id @default(uuid())
+  organizacionId String   @map("organizacion_id")
+
+  // Identidad del emisor: CUIT ↔ nombre ↔ fingerprint de layout
+  huella         String?  // hash del fingerprint (null si el doc no tiene posiciones, ej. fallback plain-text)
+  cuit           String?  // con guiones, como quedó en el proveedor confirmado
+  nombre         String?  // razón social confirmada por el humano
+  destino        String?  // id del registry de destinos (factura-servicio, comprobante-afip…)
+
+  // Lo aprendido (sin valores)
+  fingerprint    Json?    // [{ t, x, y }]: labels estructurales normalizados + posición cuantizada
+  anclas         Json     @default("[]") // [{ campo, pagina, x, y, label?, origen, estrategia? }]
+
+  // Calidad por emisor (§10.3): cuántas confirmaciones y cómo cerraron las verificaciones
+  confirmaciones Int      @default(1)
+  verificaciones Json?    // último resultado de las verificaciones estructurales (plan=total…)
+
+  // Timestamps
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  @@unique([organizacionId, huella])
+  @@index([organizacionId, cuit])
+  @@map("emisores_aprendidos")
 }
 
 // ==========================================

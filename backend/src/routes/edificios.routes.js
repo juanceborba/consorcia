@@ -29,6 +29,7 @@ import {
   configuracionLiquidacionRouter,
 } from './esquemas-reparto.routes.js';
 import { fondoReservaDeEdificioRouter } from './fondo-reserva.routes.js';
+import { ingestaDeEdificioRouter } from './ingesta.routes.js';
 
 const router = Router();
 
@@ -47,6 +48,11 @@ router.use('/:id/esquemas-reparto', esquemasDeEdificioRouter);
 router.use('/:id/configuracion-liquidacion', configuracionLiquidacionRouter);
 // S3-21: reglas del fondo de reserva, versionadas por período de vigencia.
 router.use('/:id/fondo-reserva', fondoReservaDeEdificioRouter);
+
+// Mesa de Ingesta (S5-A, EPIC-02): el upload de documentos es de UN edificio
+// (la detección de duplicados y la auditoría son por edificio); las
+// operaciones sobre una importación ya identificada viven en /api/ingesta.
+router.use('/:id/ingesta', ingestaDeEdificioRouter);
 
 // Estado informativo de la suma de coeficientes del edificio (#57): siempre
 // sobre el set COMPLETO de unidades, nunca sobre la página pedida — la UI usa

@@ -666,13 +666,38 @@ export default function GastoFormDialog({
           </fieldset>
         )}
 
-        {/* Decisión 4 de gasto-schema.js: link, no upload (todavía no hay
-            endpoint de subida). */}
+        {/* Comprobantes bindeados por la Mesa de Ingesta (EPIC-02): la
+            referencia permanente del gasto. Se abren inline vía
+            GET /api/documentos/:id/archivo (ruta con Bearer, no URL de storage). */}
+        {esEdicion && (gasto.documentos ?? []).length > 0 && (
+          <div className="flex flex-col gap-2 rounded-md border bg-muted/30 p-3">
+            <span className="text-sm font-medium">Comprobante adjunto</span>
+            {(gasto.documentos ?? []).map((doc) => (
+              <div key={doc.id} className="flex items-center gap-2 text-sm">
+                <span className="truncate text-muted-foreground" title={doc.nombre}>
+                  {doc.nombre}
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="ml-auto shrink-0"
+                  onClick={() => api.abrir(`/api/documentos/${doc.id}/archivo`)}
+                >
+                  Ver comprobante
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Link manual a un comprobante ya digitalizado, distinto del archivo
+            bindeado por la mesa (que se muestra arriba y no se edita acá). */}
         <Campo
           id="gasto-comprobante"
-          label="Comprobante"
+          label="Link externo al comprobante"
           error={errors.comprobanteUrl}
-          hint="Link a la factura o el recibo ya digitalizado. La subida de archivos llega con el endpoint de storage."
+          hint="Link a la factura o el recibo ya digitalizado, si además está en otro sistema."
         >
           <Input
             id="gasto-comprobante"

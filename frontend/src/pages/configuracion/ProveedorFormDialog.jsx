@@ -25,6 +25,7 @@ import { queryKeys } from '@/lib/query-keys';
 import {
   aFormulario,
   aPayload,
+  CONDICIONES_IVA,
   PROVEEDOR_VACIO,
   proveedorSchema,
 } from '@/lib/proveedor-schema';
@@ -167,6 +168,26 @@ export default function ProveedorFormDialog({
               aria-invalid={errors.cuit ? true : undefined}
               {...register('cuit')}
             />
+          </Campo>
+
+          <Campo
+            id="proveedor-condicion-iva"
+            label="Condición frente al IVA"
+            error={errors.condicionIva}
+            hint="La precarga la Mesa de Ingesta desde el comprobante (normalizada)."
+          >
+            <Select
+              id="proveedor-condicion-iva"
+              aria-invalid={errors.condicionIva ? true : undefined}
+              {...register('condicionIva')}
+            >
+              <option value="">Sin condición declarada</option>
+              {CONDICIONES_IVA.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.etiqueta}
+                </option>
+              ))}
+            </Select>
           </Campo>
 
           <Campo

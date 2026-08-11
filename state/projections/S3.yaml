@@ -1,9 +1,9 @@
 # GENERADO por app/state/engine.py — no editar a mano
 sprint: S3
 titulo: "Gastos + motor contable"
-generado: 2026-07-30T20:21:54Z
+generado: 2026-07-30T22:10:39Z
 total: 22
-done: 21
+done: 22
 tareas:
   - id: S3-01
     titulo: "Ajustes de schema + policies Cerbos"
@@ -118,7 +118,7 @@ tareas:
   - id: S3-11
     titulo: "Tests E2E + smoke + docs"
     seccion: Cierre
-    status: ready
+    status: done
     depende_de: [S3-06, S3-08, S3-10]
     desbloquea: []
     issue: 41

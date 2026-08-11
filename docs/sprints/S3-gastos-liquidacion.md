@@ -56,7 +56,7 @@
 
 ## Cierre
 
-- [ ] **S3-11 Tests E2E + smoke + docs.** Extender `scripts/smoke.sh`: cargar 3 gastos (A ordinario, B, extraordinario) → calcular → verificar suma al centavo → aprobar → enviar → PDF descargable. Playwright: spec "cargar gastos y liquidar" (flujo del DoD). README, ROADMAP y checkboxes. `npm test` backend en verde (S1+S2+S3).
+- [x] **S3-11 Tests E2E + smoke + docs.** Extender `scripts/smoke.sh`: cargar 3 gastos (A ordinario, B, extraordinario) → calcular → verificar suma al centavo → aprobar → enviar → PDF descargable. Playwright: spec "cargar gastos y liquidar" (flujo del DoD). README, ROADMAP y checkboxes. `npm test` backend en verde (S1+S2+S3).
   - _Depende de: S3-06, S3-08, S3-10._
 
 ## Dependencias entre tareas

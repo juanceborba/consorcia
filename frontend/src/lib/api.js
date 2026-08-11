@@ -110,9 +110,43 @@ async function descargar(path, fallbackNombre, reintentado = false) {
   return nombre;
 }
 
+// Abrir un archivo protegido EN UNA PESTAÑA NUEVA (el comprobante de un
+// gasto, EPIC-02). Mismo mecanismo que `descargar` —la ruta exige el Bearer y
+// el token vive en memoria— pero sin `download`: el browser lo muestra inline.
+// El revoke va muy diferido: la pestaña nueva lee el blob después del click.
+async function abrir(path, reintentado = false) {
+  const { accessToken } = useAuthStore.getState();
+
+  const res = await fetch(`${API_URL}${path}`, {
+    headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+  });
+
+  if (res.status === 401 && !reintentado) {
+    const renovado = await useAuthStore.getState().refresh();
+    if (renovado) return abrir(path, true);
+    throw new ApiError(401, 'UNAUTHORIZED', 'Sesión expirada, volvé a ingresar');
+  }
+
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    throw new ApiError(
+      res.status,
+      data?.error?.code,
+      data?.error?.message,
+      data?.error ?? null,
+    );
+  }
+
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  window.open(url, '_blank', 'noopener');
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 export const api = {
   get: (path) => request(path),
   descargar,
+  abrir,
   post: (path, body) => request(path, { method: 'POST', body }),
   // PUT (reemplazo) lo usan proveedores y rubros (S3-12/13): su edición manda el
   // set completo de campos, a diferencia del PATCH parcial de las membresías.

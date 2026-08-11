@@ -1,0 +1,42 @@
+# cerbos/policies/importacion.yaml — Recurso `importacion` (S5-A, EPIC-02 §5)
+# Spec: EPIC-02 Mesa de Ingesta · PRD-05-04 Cerbos RBAC §3.1.
+#   superadmin global · org_admin CRUD + confirmar en su organización ·
+#   gestor sube y lee pero NO confirma (EPIC-02 §5: "subidoPor ≠ confirmadoPor
+#   no es burocracia — habilita que un asistente cargue y el administrador
+#   matriculado confirme, que es cómo trabajan los estudios reales").
+# Scope doble: organizacion_id del recurso == del principal, y para gestores
+# edificio_id del recurso ∈ principal.attr.edificios_asignados.
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  version: "default"
+  resource: "importacion"
+  rules:
+    # Superadmin puede todo
+    - actions: ['*']
+      effect: EFFECT_ALLOW
+      roles:
+        - superadmin
+
+    # Org admin: sube, lee, confirma y descarta en toda su organización
+    - actions: ['read', 'create', 'confirm', 'delete']
+      effect: EFFECT_ALLOW
+      roles:
+        - org_admin
+      condition:
+        match:
+          expr: request.resource.attr.organizacion_id == request.principal.attr.organizacion_id
+
+    # Gestor: sube y lee en sus edificios asignados, NO confirma ni descarta
+    - actions: ['read', 'create']
+      effect: EFFECT_ALLOW
+      roles:
+        - gestor
+      condition:
+        match:
+          all:
+            of:
+              - expr: request.resource.attr.organizacion_id == request.principal.attr.organizacion_id
+              - expr: request.resource.attr.edificio_id in request.principal.attr.edificios_asignados
+# Sin regla DENY global: en Cerbos un EFFECT_DENY matcheado tiene precedencia
+# sobre cualquier ALLOW, y el default cuando ninguna regla matchea ya es DENY
+# (fail-closed para residentes y cualquier rol futuro).
