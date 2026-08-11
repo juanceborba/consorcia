@@ -215,6 +215,8 @@ describe('ingesta (S5-A): upload + procesamiento', { skip: !(await existeFixture
     assert.equal(prov.razonSocialEmisor.valor, 'INISOFT S. R. L.');
     assert.equal(prov.domicilio.valor, 'Catamarca 3527 Piso:1 Dpto:OF. - Rosario Norte, Santa Fe');
     assert.equal(prov.condicionIva.valor, 'IVA Responsable Inscripto');
+    // Normalizada: el documento la escribe como quiere, el código es canónico.
+    assert.equal(prov.condicionIva.valorNorm, 'responsable_inscripto');
   });
 
   it('JPEG: unsupported_format honesto (necesita OCR, capa 2 no disponible)', async () => {

@@ -99,6 +99,9 @@ export default function Paso3Depurar({ doc, estado, onCambiar, onVolverAlDocumen
                 proveedorNuevo: estado.proveedorNuevo ?? {
                   razonSocial: sug.proveedor.razonSocial ?? '',
                   cuit: cuitConGuiones(sug.proveedor.cuit),
+                  // Normalizada (código AFIP): el documento la escribe de mil
+                  // formas; el Proveedor persiste el código canónico.
+                  condicionIva: sug.proveedor.datosDelDocumento?.condicionIva?.valorNorm ?? '',
                   email: sug.proveedor.datosDelDocumento?.email?.valor ?? '',
                   telefono: sug.proveedor.datosDelDocumento?.telefono?.valor ?? '',
                   direccion: sug.proveedor.datosDelDocumento?.domicilio?.valor ?? '',

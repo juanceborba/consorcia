@@ -1,6 +1,6 @@
 // Reconstrucción de pares con bandas X/Y (PRD-05-08 §6.2): filas por
 // proximidad de Y, columnas por X. Todo sobre ítems ya asignados a un área.
-import { RE_FECHA, RE_VALOR, RE_VALOR_PURO } from './emisores.js';
+import { RE_FECHA, RE_VALOR, RE_VALOR_PURO, normalizarCondicionIva } from './emisores.js';
 
 // Agrupa ítems en filas por proximidad de Y (tolerancia ~fontSize/2, mínimo
 // 2pt). Devuelve filas ordenadas de arriba hacia abajo, ítems por X dentro.
@@ -226,6 +226,15 @@ export function extraerLabelValor(items, campos) {
       .filter((o) => o.idx !== it.idx && o.y < it.y && it.y - o.y < 40 && Math.abs(o.x - it.x) < 40)
       .sort((a, b) => b.y - a.y)[0];
     if (debajo) out[campo] = { valor: debajo.texto.trim(), idx: debajo.idx, variante: 'debajo' };
+  }
+
+  // La condición frente al IVA viaja además NORMALIZADA (código canónico
+  // AFIP): el alta del proveedor la persiste así, no como texto libre.
+  if (out.condicionIva) {
+    out.condicionIva = {
+      ...out.condicionIva,
+      valorNorm: normalizarCondicionIva(out.condicionIva.valor),
+    };
   }
   return out;
 }

@@ -357,6 +357,7 @@ router.post(
                 organizacionId: req.organizacionId,
                 razonSocial: proveedorNuevo.razonSocial,
                 cuit: proveedorNuevo.cuit ?? null,
+                condicionIva: proveedorNuevo.condicionIva ?? null,
                 email: proveedorNuevo.email ?? null,
                 telefono: proveedorNuevo.telefono ?? null,
                 direccion: proveedorNuevo.direccion ?? null,

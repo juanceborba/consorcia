@@ -408,6 +408,11 @@ model Proveedor {
   //   CREATE UNIQUE INDEX proveedores_cuit_org_unique
   //     ON proveedores (organizacion_id, cuit) WHERE cuit IS NOT NULL;
   cuit            String?
+  // Condición frente al IVA NORMALIZADA (códigos AFIP canónicos:
+  // responsable_inscripto / responsable_no_inscripto / monotributo / exento /
+  // no_responsable / consumidor_final). La extrae la Mesa de Ingesta del
+  // comprobante (EPIC-02 §3.6) y el alta en línea la persiste.
+  condicionIva    String?  @map("condicion_iva")
   email           String?
   telefono        String?
   direccion       String?

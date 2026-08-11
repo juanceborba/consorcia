@@ -39,6 +39,33 @@ export const CAMPOS_GENERICOS_AFIP = [
   { campo: 'fechaEmision', label: 'Fecha de Emisión' },
 ];
 
+// Condición frente al IVA NORMALIZADA (AFIP/ARCA): cada comprobante la
+// escribe distinto ("IVA Responsable Inscripto", "Responsable Inscripto",
+// "Resp.Inscripto", "Monotributo", "CF") y el Proveedor la persiste canónica.
+// El orden importa: "no inscripto" antes que "inscripto".
+export const CONDICIONES_IVA = [
+  'responsable_inscripto',
+  'responsable_no_inscripto',
+  'monotributo',
+  'exento',
+  'no_responsable',
+  'consumidor_final',
+];
+
+export function normalizarCondicionIva(texto) {
+  const t = String(texto ?? '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '');
+  if (/no inscripto/.test(t)) return 'responsable_no_inscripto';
+  if (/inscripto/.test(t)) return 'responsable_inscripto';
+  if (/monotribut/.test(t)) return 'monotributo';
+  if (/exento/.test(t)) return 'exento';
+  if (/no responsable/.test(t)) return 'no_responsable';
+  if (/consumidor final|\bcf\b/.test(t)) return 'consumidor_final';
+  return null; // forma desconocida: se guarda null, nunca se inventa (§8.3)
+}
+
 export const EMISORES = {
   epe: {
     id: 'epe',

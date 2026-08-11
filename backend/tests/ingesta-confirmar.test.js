@@ -300,6 +300,7 @@ describe('ingesta (S5-A): sugerencias y confirmación', { skip: !(await existeFi
         proveedorNuevo: {
           razonSocial: 'Augusto Javier Benitez',
           cuit: '20-27539406-9',
+          condicionIva: 'responsable_inscripto',
           email: 'rominabenitezbelen@gmail.com',
           telefono: '3416-651974',
           direccion: 'COULIN 2086 - (2000) ROSARIO',
@@ -308,7 +309,9 @@ describe('ingesta (S5-A): sugerencias y confirmación', { skip: !(await existeFi
     });
     assert.equal(status, 201, JSON.stringify(data));
     assert.equal(data.proveedor.cuit, '20-27539406-9');
-    // El alta en línea persiste TODOS los datos del documento (§3.6).
+    // El alta en línea persiste TODOS los datos del documento (§3.6), con la
+    // condición frente al IVA NORMALIZADA (código AFIP, no el texto crudo).
+    assert.equal(data.proveedor.condicionIva, 'responsable_inscripto');
     assert.equal(data.proveedor.email, 'rominabenitezbelen@gmail.com');
     assert.equal(data.proveedor.telefono, '3416-651974');
     assert.equal(data.proveedor.direccion, 'COULIN 2086 - (2000) ROSARIO');

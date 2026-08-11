@@ -4,6 +4,7 @@
 // esquemas y las validaciones cruzadas de la ruta — nunca con confianza en
 // el cliente.
 import { z } from 'zod';
+import { CONDICIONES_IVA } from '../services/docproc/emisores.js';
 
 const PERIODO = /^\d{4}-(0[1-9]|1[0-2])$/; // "2026-08"
 const FECHA_ISO = /^\d{4}-\d{2}-\d{2}$/;
@@ -37,6 +38,8 @@ export const confirmarImportacionSchema = z
       .object({
         razonSocial: z.string().min(1).max(200),
         cuit: opcionalVacio(z.string().regex(CUIT, 'CUIT inválido ("30-54578816-7")')),
+        // Normalizada (código AFIP canónico), nunca el texto crudo del documento.
+        condicionIva: opcionalVacio(z.enum(CONDICIONES_IVA)),
         email: opcionalVacio(z.string().email()),
         telefono: z.string().max(50).optional(),
         direccion: z.string().max(200).optional(),
