@@ -2,8 +2,15 @@
 FROM node:20-alpine AS builder
 
 WORKDIR /app
+# El schema ANTES del install: `@prisma/client` es dependencia de RUNTIME y
+# su cliente se genera contra el schema. Sin `prisma generate` la imagen no
+# bootea ("@prisma/client did not initialize yet") — detectado al validar el
+# build de producción (PRD-05-08 §6.4, 2026-08-11).
 COPY package*.json ./
-RUN npm ci --omit=dev
+COPY prisma ./prisma/
+RUN npm ci \
+  && npx prisma generate \
+  && npm prune --omit=dev
 
 FROM node:20-alpine
 

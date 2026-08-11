@@ -270,9 +270,19 @@ La diferencia técnica: Córdoba dibuja la tabla con rectángulos, Priotti la al
 
 No por falta de GPU: **porque la capa 2 no existe todavía**. Ver §6.6.
 
-### 6.4 Build multi-arch en Docker — ⬜ pendiente
+### 6.4 Build multi-arch en Docker — ✅ validado (2026-08-11)
 
-No depende de corpus. Ejecutable en cualquier momento.
+La imagen de **producción** del backend (`backend/Dockerfile`, node:20-alpine, `npm ci` con prune de devDeps) construye y los módulos nativos cargan en las dos arquitecturas objetivo, con smoke de runtime (`import` + símbolo exportado):
+
+| Plataforma | libc | Resultado |
+|---|---|---|
+| `linux/arm64` (host dev, Apple Silicon) | musl (alpine) | ✅ `pdf-inspector` + `anydoc` + `@prisma/client` |
+| `linux/amd64` (buildx emulado, Rosetta) | musl (alpine) | ✅ idem |
+| `linux/amd64` CI (ubuntu) | glibc | ✅ la suite corre los módulos en cada push |
+
+Los prebuilds napi de los dos paquetes cubren musl y glibc sin toolchain de compilación en la imagen (no hace falta `apk add python3 make g++`).
+
+**Hallazgo al validar (bug preexistente, corregido):** la imagen de producción no booteaba — `@prisma/client` estaba en devDependencies y el Dockerfile nunca corría `prisma generate`. Fix: `@prisma/client` a dependencies, schema copiado antes del install y `npx prisma generate && npm prune --omit=dev` en el builder.
 
 ### 6.5 Encodings argentinos — ✅ validado, con una falla real distinta a la esperada
 
@@ -294,7 +304,7 @@ Relevado sobre el stack corriendo (2026-08-04):
 - `docker-compose.yml:95` lo declara detrás de `profiles: ["gpu"]`, así que un `up -d` normal no lo levanta nunca.
 - El host es **arm64**; el servicio pide `CUDA_VISIBLE_DEVICES` y el bloque `deploy.resources.reservations.devices` está comentado con la nota *"Requiere GPU NVIDIA (no disponible en macOS)"*. En esta máquina no puede correr.
 - **`services/ocr/main.py` son 46 líneas.** `POST /parse` tiene dos `raise HTTPException(501)` y **ningún código de inferencia**. `_model` se inicializa en `None` y nunca se asigna: la carga lazy está comentada como intención, no implementada. Hay un `TODO(PRD-04-07)` marcando el parseo real como pendiente.
-- **El healthcheck miente.** `/health` devuelve `{"status": "ok", "model_loaded": false}` y el healthcheck de compose lo considera sano. Verde significa "FastAPI arrancó", no "el OCR funciona". **`model_loaded: false` debe hacer fallar el healthcheck.**
+- ~~**El healthcheck miente.**~~ **Corregido (2026-08-11):** `/health` devuelve **503 `degraded`** mientras `model_loaded` sea `false` — verde significa "el modelo está cargado", no "FastAPI arrancó". Verificado con el contenedor real: el healthcheck de compose queda `unhealthy` (curl -f sobre el 503).
 
 **Consecuencia:** las 3 fotos de expensas del corpus **no tienen hoy ningún camino de procesamiento en el stack** — pdf-inspector las rechaza por magic bytes y `/parse` devuelve 501. Y §6.3 no se puede medir hasta implementar la capa 2.
 
@@ -417,8 +427,8 @@ Todo camino de la capa 1 y la capa 2 devuelve la misma forma. Nunca una excepci�
 | `width=0` en `extractTextWithPositions` | ⚠️ medido (§6.8) | Fix de pdf-inspector o workaround antes de S5-B |
 | Ruta 1b (office) | ⚠️ solo sintético | **Un `.xlsx` y un `.docx` reales** |
 | §6.3 Comparación vs capa 2 | ⛔ bloqueado | **Implementar la capa 2** (§6.6), no conseguir GPU |
-| §6.4 Build multi-arch | ⬜ pendiente | Nada externo |
-| Healthcheck del OCR Service | ⬜ pendiente | Que `model_loaded: false` falle (`PRD-05-05`) |
+| §6.4 Build multi-arch | ✅ validado (2026-08-11) | — |
+| Healthcheck del OCR Service | ✅ corregido (2026-08-11): 503 si `model_loaded: false` | — |
 | Boletas de impuestos, recibos de sueldo, extractos bancarios, liquidación de CONSO | ⬜ sin corpus | Material real |
 
 ---
