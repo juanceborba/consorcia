@@ -51,10 +51,16 @@ test('alta en línea: el Paso ④ precarga los datos del proveedor desde el docu
   });
 
   await test.step('el alta en línea trae los datos del documento', async () => {
+    await expect(page.getByText('Proveedor nuevo — se crea al confirmar')).toBeVisible();
     await expect(page.getByPlaceholder('Razón social')).toHaveValue('Augusto Javier Benitez');
     await expect(page.getByPlaceholder('CUIT')).toHaveValue('20-27539406-9');
     await expect(page.getByPlaceholder('Email')).toHaveValue('rominabenitezbelen@gmail.com');
     await expect(page.getByPlaceholder('Teléfono')).toHaveValue('3416-651974');
-    await expect(page.getByText(/Condición frente al IVA: Responsable Inscripto/)).toBeVisible();
+    // Condición IVA: el select va precargado con el código NORMALIZADO y el
+    // texto crudo del documento queda a la vista para contrastar.
+    await expect(
+      page.getByLabel('Condición frente al IVA del proveedor nuevo'),
+    ).toHaveValue('responsable_inscripto');
+    await expect(page.getByText('El documento dice: "Responsable Inscripto"')).toBeVisible();
   });
 });

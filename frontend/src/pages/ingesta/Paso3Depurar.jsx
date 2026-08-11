@@ -4,6 +4,7 @@
 // clasificación es editable y viaja al confirm, que la re-valida (§3.5).
 import { useEffect, useMemo, useState } from 'react';
 import { useRubros } from '@/hooks/useRubros';
+import { CONDICIONES_IVA } from '@/lib/proveedor-schema';
 import { getSugerencias } from './api-ingesta.js';
 import { formatearImporte, importeLimpio, parseImporte } from './numeros.js';
 
@@ -163,63 +164,93 @@ export default function Paso3Depurar({ doc, estado, onCambiar, onVolverAlDocumen
                 <span className="block text-xs text-amber-700">
                   acción: crear proveedor con los datos del documento
                 </span>
-                {sugerencias?.proveedor.datosDelDocumento?.condicionIva && (
-                  <span className="block text-xs text-neutral-500">
-                    Condición frente al IVA:{' '}
-                    {sugerencias.proveedor.datosDelDocumento.condicionIva.valor} (del documento)
-                  </span>
-                )}
-                <div className="mt-1 grid grid-cols-2 gap-2">
-                  <input
-                    className="col-span-2 rounded border border-neutral-300 px-2 py-1 text-sm"
-                    placeholder="Razón social"
-                    value={estado.proveedorNuevo?.razonSocial ?? ''}
-                    onChange={(e) =>
-                      onCambiar({
-                        proveedorNuevo: { ...estado.proveedorNuevo, razonSocial: e.target.value },
-                      })
-                    }
-                  />
-                  <input
-                    className="rounded border border-neutral-300 px-2 py-1 text-sm"
-                    placeholder="CUIT"
-                    value={estado.proveedorNuevo?.cuit ?? ''}
-                    onChange={(e) =>
-                      onCambiar({
-                        proveedorNuevo: { ...estado.proveedorNuevo, cuit: e.target.value },
-                      })
-                    }
-                  />
-                  <input
-                    className="rounded border border-neutral-300 px-2 py-1 text-sm"
-                    placeholder="Email"
-                    value={estado.proveedorNuevo?.email ?? ''}
-                    onChange={(e) =>
-                      onCambiar({
-                        proveedorNuevo: { ...estado.proveedorNuevo, email: e.target.value },
-                      })
-                    }
-                  />
-                  <input
-                    className="rounded border border-neutral-300 px-2 py-1 text-sm"
-                    placeholder="Teléfono"
-                    value={estado.proveedorNuevo?.telefono ?? ''}
-                    onChange={(e) =>
-                      onCambiar({
-                        proveedorNuevo: { ...estado.proveedorNuevo, telefono: e.target.value },
-                      })
-                    }
-                  />
-                  <input
-                    className="rounded border border-neutral-300 px-2 py-1 text-sm"
-                    placeholder="Dirección"
-                    value={estado.proveedorNuevo?.direccion ?? ''}
-                    onChange={(e) =>
-                      onCambiar({
-                        proveedorNuevo: { ...estado.proveedorNuevo, direccion: e.target.value },
-                      })
-                    }
-                  />
+                {/* B8: panel completo del alta en línea — todos los campos
+                    persistibles, sin salir de la mesa. La condición IVA es un
+                    select de códigos canónicos (precargado del documento). */}
+                <div className="mt-2 rounded-md border border-amber-200 bg-amber-50/40 p-3">
+                  <p className="mb-2 text-xs font-medium text-neutral-600">
+                    Proveedor nuevo — se crea al confirmar
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      className="col-span-2 rounded border border-neutral-300 bg-white px-2 py-1 text-sm"
+                      placeholder="Razón social"
+                      value={estado.proveedorNuevo?.razonSocial ?? ''}
+                      onChange={(e) =>
+                        onCambiar({
+                          proveedorNuevo: { ...estado.proveedorNuevo, razonSocial: e.target.value },
+                        })
+                      }
+                    />
+                    <input
+                      className="rounded border border-neutral-300 bg-white px-2 py-1 text-sm"
+                      placeholder="CUIT"
+                      value={estado.proveedorNuevo?.cuit ?? ''}
+                      onChange={(e) =>
+                        onCambiar({
+                          proveedorNuevo: { ...estado.proveedorNuevo, cuit: e.target.value },
+                        })
+                      }
+                    />
+                    <select
+                      aria-label="Condición frente al IVA del proveedor nuevo"
+                      className="rounded border border-neutral-300 bg-white px-2 py-1 text-sm"
+                      value={estado.proveedorNuevo?.condicionIva ?? ''}
+                      onChange={(e) =>
+                        onCambiar({
+                          proveedorNuevo: {
+                            ...estado.proveedorNuevo,
+                            condicionIva: e.target.value,
+                          },
+                        })
+                      }
+                    >
+                      <option value="">Condición IVA…</option>
+                      {CONDICIONES_IVA.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.etiqueta}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      className="rounded border border-neutral-300 bg-white px-2 py-1 text-sm"
+                      placeholder="Email"
+                      value={estado.proveedorNuevo?.email ?? ''}
+                      onChange={(e) =>
+                        onCambiar({
+                          proveedorNuevo: { ...estado.proveedorNuevo, email: e.target.value },
+                        })
+                      }
+                    />
+                    <input
+                      className="rounded border border-neutral-300 bg-white px-2 py-1 text-sm"
+                      placeholder="Teléfono"
+                      value={estado.proveedorNuevo?.telefono ?? ''}
+                      onChange={(e) =>
+                        onCambiar({
+                          proveedorNuevo: { ...estado.proveedorNuevo, telefono: e.target.value },
+                        })
+                      }
+                    />
+                    <input
+                      className="col-span-2 rounded border border-neutral-300 bg-white px-2 py-1 text-sm"
+                      placeholder="Dirección"
+                      value={estado.proveedorNuevo?.direccion ?? ''}
+                      onChange={(e) =>
+                        onCambiar({
+                          proveedorNuevo: { ...estado.proveedorNuevo, direccion: e.target.value },
+                        })
+                      }
+                    />
+                  </div>
+                  {/* Lo que el documento declaró, a la vista para contrastar
+                      con el código normalizado del select. */}
+                  {sugerencias?.proveedor.datosDelDocumento?.condicionIva && (
+                    <p className="mt-2 text-xs text-neutral-500">
+                      El documento dice: "
+                      {sugerencias.proveedor.datosDelDocumento.condicionIva.valor}"
+                    </p>
+                  )}
                 </div>
               </>
             ) : (
