@@ -139,10 +139,31 @@ export function paresVencimientos(itemsVenc) {
 //   3. debajo:  "VENCIMIENTO:" / "03/08/2026" (fila siguiente, alineado por X)
 // Cada campo extraído arrastra provenance (idx del ítem valor + variante).
 // No para campos críticos (esos van por finders) ni sobre geometría degradada.
+//
+// La variante derecha CONCATENA: los valores largos (un domicilio como
+// "Catamarca 3527 Piso:1 Dpto:OF. - Rosario Norte, Santa Fe") abarcan varios
+// ítems y hasta DOS líneas. Reglas del corpus:
+//   · se corta al llegar a un LABEL (declarado, o cualquier ítem que termina
+//     en ':' — "Fecha de Inicio de Actividades:" no está declarado y corta);
+//   · los valores atómicos (fecha, importe, código corto) son un solo ítem:
+//     una fecha no se traga el "ORIGINAL" que le sigue en la fila;
+//   · la continuación en la línea de abajo se suma si está alineada por X
+//     con el inicio del valor ("Norte, Santa Fe" bajo "Catamarca 3527 …").
+const esValorAtomico = (t) => {
+  const s = t.trim();
+  return RE_FECHA.test(s) || RE_VALOR_PURO.test(s) || /^\S{1,4}$/.test(s);
+};
+const pareceLabel = (t, labelsStop, norm) => {
+  const s = norm(t);
+  return s.endsWith(':') || t.trim().endsWith(':') || labelsStop.some((l) => s.startsWith(l));
+};
+
 export function extraerLabelValor(items, campos) {
   const norm = (s) =>
     s.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '').replace(/\s+/g, ' ').trim();
   const listaFilas = filas(items);
+  // Labels declarados: el corte de la concatenación derecha.
+  const labelsStop = campos.map((c) => norm(c.label.replace(/:$/, '')));
   const out = {};
 
   for (const { campo, label } of campos) {
@@ -161,13 +182,42 @@ export function extraerLabelValor(items, campos) {
       continue;
     }
 
-    // 2. derecha: el ítem más cercano a la derecha en la misma fila.
+    // 2. derecha: los ítems a la derecha en la misma fila, hasta el próximo
+    // label (declarado o con ':' final). Un valor atómico es un solo ítem.
     const fila = listaFilas.find((f) => f.items.some((o) => o.idx === it.idx));
-    const derecha = fila?.items
-      .filter((o) => o.idx !== it.idx && o.x > it.x)
-      .sort((a, b) => a.x - b.x)[0];
-    if (derecha) {
-      out[campo] = { valor: derecha.texto.trim(), idx: derecha.idx, variante: 'derecha' };
+    const derecha =
+      fila?.items.filter((o) => o.idx !== it.idx && o.x > it.x).sort((a, b) => a.x - b.x) ?? [];
+    const partes = [];
+    for (const o of derecha) {
+      if (pareceLabel(o.texto, labelsStop, norm)) break;
+      if (partes.length > 0 && esValorAtomico(partes[0])) break;
+      partes.push(o.texto.trim());
+    }
+    if (partes.length > 0) {
+      // Continuación en la línea de abajo, alineada por X con el inicio del
+      // valor (domicilios de dos líneas). No aplica a valores atómicos, y la
+      // línea continuada tiene que ser TEXTO LIBRE (letras y más de una
+      // palabra): un código o número suelto debajo es el valor de OTRO campo
+      // (el Ing. Brutos bajo el CUIT en el layout de Benitez).
+      if (!esValorAtomico(partes[0])) {
+        const esTextoLibre = (t) => /[a-záéíóúñ]/i.test(t) && /\S\s+\S/.test(t.trim());
+        const primero = derecha.find((o) => o.texto.trim() === partes[0]) ?? derecha[0];
+        const continuacion = items
+          .filter(
+            (o) =>
+              o.idx !== primero.idx &&
+              o.y < primero.y &&
+              primero.y - o.y < 30 &&
+              Math.abs(o.x - primero.x) < 15 &&
+              !pareceLabel(o.texto, labelsStop, norm) &&
+              !esValorAtomico(o.texto) &&
+              esTextoLibre(o.texto),
+          )
+          .sort((a, b) => b.y - a.y)
+          .slice(0, 2);
+        for (const o of continuacion) partes.push(o.texto.trim());
+      }
+      out[campo] = { valor: partes.join(' '), idx: derecha[0].idx, variante: 'derecha' };
       continue;
     }
 

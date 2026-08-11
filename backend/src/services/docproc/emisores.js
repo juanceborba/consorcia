@@ -34,6 +34,8 @@ export const CAMPOS_GENERICOS_AFIP = [
   { campo: 'condicionIva', label: 'Condición frente al IVA' },
   { campo: 'ingBrutos', label: 'Ingresos Brutos' },
   { campo: 'domicilio', label: 'Domicilio Comercial' },
+  { campo: 'email', label: 'E-Mail' },
+  { campo: 'telefono', label: 'Teléfono' },
   { campo: 'fechaEmision', label: 'Fecha de Emisión' },
 ];
 

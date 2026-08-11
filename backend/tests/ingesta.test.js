@@ -208,6 +208,13 @@ describe('ingesta (S5-A): upload + procesamiento', { skip: !(await existeFixture
     assert.equal(campo('vencimiento').valor, '26/05/2023');
     // El monto es el Importe Total (formato plano ARCA, sin separador de miles).
     assert.equal(campo('monto').valor, '4593540,23');
+    // Datos del proveedor para el alta en línea (label-valor genérico AFIP):
+    // el domicilio es de DOS líneas y se concatena completo; la condición
+    // frente al IVA no se traga el label siguiente de la fila.
+    const prov = sobre.estructura.proveedorExtraido;
+    assert.equal(prov.razonSocialEmisor.valor, 'INISOFT S. R. L.');
+    assert.equal(prov.domicilio.valor, 'Catamarca 3527 Piso:1 Dpto:OF. - Rosario Norte, Santa Fe');
+    assert.equal(prov.condicionIva.valor, 'IVA Responsable Inscripto');
   });
 
   it('JPEG: unsupported_format honesto (necesita OCR, capa 2 no disponible)', async () => {

@@ -101,6 +101,7 @@ export default function Paso3Depurar({ doc, estado, onCambiar, onVolverAlDocumen
                   cuit: cuitConGuiones(sug.proveedor.cuit),
                   email: sug.proveedor.datosDelDocumento?.email?.valor ?? '',
                   telefono: sug.proveedor.datosDelDocumento?.telefono?.valor ?? '',
+                  direccion: sug.proveedor.datosDelDocumento?.domicilio?.valor ?? '',
                 },
               }
             : {}),
@@ -159,6 +160,12 @@ export default function Paso3Depurar({ doc, estado, onCambiar, onVolverAlDocumen
                 <span className="block text-xs text-amber-700">
                   acción: crear proveedor con los datos del documento
                 </span>
+                {sugerencias?.proveedor.datosDelDocumento?.condicionIva && (
+                  <span className="block text-xs text-neutral-500">
+                    Condición frente al IVA:{' '}
+                    {sugerencias.proveedor.datosDelDocumento.condicionIva.valor} (del documento)
+                  </span>
+                )}
                 <div className="mt-1 grid grid-cols-2 gap-2">
                   <input
                     className="col-span-2 rounded border border-neutral-300 px-2 py-1 text-sm"
@@ -187,6 +194,26 @@ export default function Paso3Depurar({ doc, estado, onCambiar, onVolverAlDocumen
                     onChange={(e) =>
                       onCambiar({
                         proveedorNuevo: { ...estado.proveedorNuevo, email: e.target.value },
+                      })
+                    }
+                  />
+                  <input
+                    className="rounded border border-neutral-300 px-2 py-1 text-sm"
+                    placeholder="Teléfono"
+                    value={estado.proveedorNuevo?.telefono ?? ''}
+                    onChange={(e) =>
+                      onCambiar({
+                        proveedorNuevo: { ...estado.proveedorNuevo, telefono: e.target.value },
+                      })
+                    }
+                  />
+                  <input
+                    className="rounded border border-neutral-300 px-2 py-1 text-sm"
+                    placeholder="Dirección"
+                    value={estado.proveedorNuevo?.direccion ?? ''}
+                    onChange={(e) =>
+                      onCambiar({
+                        proveedorNuevo: { ...estado.proveedorNuevo, direccion: e.target.value },
                       })
                     }
                   />
