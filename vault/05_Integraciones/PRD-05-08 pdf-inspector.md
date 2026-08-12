@@ -334,6 +334,8 @@ Prototipo del visor con capa de resaltado (2026-08-05) sobre la factura EPE del 
 
 **Segunda limitación medida (2026-08-05, prototipo multi-documento): coordenadas degradadas por ítem.** En `gas-santafe-F8160338919.pdf`, **334 de 495 ítems de la página 1 caen fuera de los límites de la página** (x hasta ~12.400 sobre una página de 595pt; y hasta 881 sobre 841pt). El resto de los ítems coincide exacto con pdf.js (`getTextContent`). No es un scale global: es por ítem, probablemente text matrices escaladas que pdf-inspector no aplica. **La extracción de texto y valores no se afecta** — el vencimiento y el monto de gas salen correctos — lo que se degrada es la provenance visual. Regla de detección: >20% de ítems fuera de página → el documento entra en "resaltado degradado": se muestran los valores, se dice en castellano que la verificación visual es manual, y el fix real es la opción (c) de arriba (cruzar con pdf.js), que pasa de recomendación a necesidad demostrada.
 
+> **Resuelto con la opción (c) (2026-08-11):** `services/docproc/reparar.js` cruza los ítems degradados con `getTextContent()` de pdf.js en el backend (match exacto por texto normalizado + fallback por substring, ganando el candidato de longitud más cercana, con sanity de página). Medido sobre gas: 51% de ítems fuera de página en la página 1 → **86% reparado, 14% residual — bajo el umbral del 20%**, la degradación se levanta y el overlay vuelve para este emisor (495 rects verificados en el e2e multi-página). Efecto colateral: el reparo también resuelve el `width=0` (el ancho viene de pdf.js). El sobre declara `documento.reparacion` (motor, % antes/después, exacto/substring/sinMatch) y, si el residual supera el umbral, la degradación sigue declarada. Si el reparo mismo falla, se declara la degradación original.
+
 ---
 
 ## 7. Decisiones de diseño clave
@@ -425,6 +427,7 @@ Todo camino de la capa 1 y la capa 2 devuelve la misma forma. Nunca una excepci�
 | §6.7 anydoc sobre PDFs | ✅ verificado | — |
 | §6.8 Resaltado visual (EPIC-02 B2+B4) | ✅ prototipado | — |
 | `width=0` en `extractTextWithPositions` | ⚠️ medido (§6.8) | Fix de pdf-inspector o workaround antes de S5-B |
+| Coordenadas degradadas por ítem (gas) | ✅ resuelto (2026-08-11): reparo cruzando con pdf.js en el backend (§6.8) | — |
 | Ruta 1b (office) | ⚠️ solo sintético | **Un `.xlsx` y un `.docx` reales** |
 | §6.3 Comparación vs capa 2 | ⛔ bloqueado | **Implementar la capa 2** (§6.6), no conseguir GPU |
 | §6.4 Build multi-arch | ✅ validado (2026-08-11) | — |

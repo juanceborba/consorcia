@@ -58,6 +58,7 @@ import { guardar, segmentoSeguro } from '../services/almacenamiento.js';
 import { accionProveedor, porHistorialDelProveedor } from '../services/ingesta/resolvers.js';
 import { destinoDe } from '../services/ingesta/registry/destinos.js';
 import { aprenderEnConfirmacion, cargarKb } from '../services/ingesta/kb.js';
+import { ESTADOS_CONGELANTES } from './gastos.routes.js';
 import { rubroUsable } from '../services/rubros.js';
 import { confirmarImportacionSchema } from '../schemas/ingesta.schema.js';
 
@@ -137,7 +138,7 @@ ingestaDeEdificioRouter.post(
       // conoce la DB — reconoce emisores por CUIT o fingerprint y
       // preconfigura campos con las anclas aprendidas.
       const kb = await cargarKb(req.organizacionId);
-      const sobre = procesarDocumento(buffer, { nombre: originalname, kb });
+      const sobre = await procesarDocumento(buffer, { nombre: originalname, kb });
 
       // Decisión 4: el original se guarda ya.
       const meta = await guardar(
@@ -459,6 +460,84 @@ router.post(
         documento: resultado.documento,
         importacion: { id: resultado.importacion.id, estado: resultado.importacion.estado },
         entidadesCreadas: resultado.entidadesCreadas,
+      });
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+// POST /:id/deshacer — el deshacer de la mesa (EPIC-02 §2.6: "un DELETE
+// inmediato es reversible"). Revierte la confirmación: soft-delete del gasto
+// creado y la importación vuelve a 'borrador' — re-confirmar es válido (antes
+// quedaba 'confirmada' y el re-confirm moría en un 409). El Documento queda
+// vinculado al gasto eliminado (evidencia, Ley 941) y el proveedor creado en
+// línea NO se borra: es dato maestro, un deshacer no lo toca. Si el gasto ya
+// está congelado en una liquidación, el deshacer es 409 — hay que anular la
+// liquidación primero (mismo criterio que editar/eliminar un gasto).
+router.post(
+  '/:id/deshacer',
+  requireAuth,
+  tenant,
+  validarImportacion,
+  autorizar('importacion', 'confirm', recursoImportacion),
+  async (req, res, next) => {
+    try {
+      const imp = req.importacion;
+      if (imp.estado !== 'confirmada') {
+        return res.status(409).json({
+          error: {
+            code: 'IMPORTACION_NO_CONFIRMADA',
+            message: 'Solo se puede deshacer una importación confirmada',
+          },
+        });
+      }
+
+      const gastoId = (imp.entidadesCreadas ?? []).find((e) => e.entidad === 'Gasto')?.id;
+      const gasto = gastoId ? await prisma.gasto.findUnique({ where: { id: gastoId } }) : null;
+
+      if (gasto && !gasto.deletedAt) {
+        const congelado = await prisma.liquidacionDetalle.findFirst({
+          where: { gastoId: gasto.id, liquidacion: { estado: { in: ESTADOS_CONGELANTES } } },
+          select: { liquidacion: { select: { periodo: true, estado: true } } },
+        });
+        if (congelado) {
+          return res.status(409).json({
+            error: {
+              code: 'GASTO_YA_LIQUIDADO',
+              message: `El gasto forma parte de la liquidación ${congelado.liquidacion.periodo} (${congelado.liquidacion.estado}): no se puede deshacer`,
+            },
+          });
+        }
+      }
+
+      const importacion = await prisma.$transaction(async (tx) => {
+        if (gasto && !gasto.deletedAt) {
+          await tx.gasto.update({ where: { id: gasto.id }, data: { deletedAt: new Date() } });
+        }
+        const actualizada = await tx.importacion.update({
+          where: { id: imp.id },
+          data: { estado: 'borrador', confirmadoPor: null, confirmadoAt: null },
+        });
+        await tx.auditLog.create({
+          data: {
+            organizacionId: req.organizacionId,
+            tabla: 'importacion',
+            registroId: imp.id,
+            accion: 'UPDATE',
+            datosAnteriores: { estado: 'confirmada' },
+            datosNuevos: { estado: 'borrador', gastoEliminado: gasto?.id ?? null },
+            usuarioId: req.user.id,
+            ipAddress: req.ip ?? null,
+            userAgent: req.get('user-agent') ?? null,
+          },
+        });
+        return actualizada;
+      });
+
+      return res.json({
+        importacion: { id: importacion.id, estado: importacion.estado },
+        gastoId: gasto?.id ?? null,
       });
     } catch (err) {
       return next(err);

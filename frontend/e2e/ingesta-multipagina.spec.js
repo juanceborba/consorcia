@@ -1,7 +1,8 @@
 // frontend/e2e/ingesta-multipagina.spec.js — Visor multi-página de la Mesa
 // de Ingesta (EPIC-02 S5-B, B2). La fixture `gas.pdf` (Litoral Gas, corpus
-// real de PRD-05-08 §6) tiene 2 páginas y coordenadas degradadas declaradas:
-// el banner de degradación va en la página 1 y NO en la 2.
+// real de PRD-05-08 §6) tiene 2 páginas y coordenadas degradadas que el
+// backend REPARA con pdf.js (§6.8 opción c, 2026-08-11): el overlay funciona
+// en las dos páginas y ya no hay banner de degradación.
 // Requiere el stack levantado con el seed (make up && make db-seed) y las
 // fixtures del corpus en backend/tests/fixtures/ingesta (gitignoradas).
 
@@ -21,7 +22,11 @@ test('visor multi-página: navegar las páginas del documento en Revisar', async
 
     // El botón "Subir comprobante" del tab Gastos fija el edificio y abre la mesa.
     await page.goto('/edificios');
-    await page.getByRole('main').locator('a[href^="/edificios/"]:not([href="/edificios/nuevo"])').first().click();
+    await page
+      .getByRole('main')
+      .locator('a[href^="/edificios/"]:not([href="/edificios/nuevo"])')
+      .first()
+      .click();
     await page.getByRole('link', { name: 'Gastos' }).click();
     await page.getByRole('button', { name: 'Subir comprobante' }).click();
     await expect(page).toHaveURL(/\/ingesta$/);
@@ -42,14 +47,26 @@ test('visor multi-página: navegar las páginas del documento en Revisar', async
     await expect(page.getByText('página 1 de 2')).toBeVisible();
   });
 
-  await test.step('página 1: banner de degradación y navegación', async () => {
-    await expect(page.getByText(/no permite el resaltado exacto/)).toBeVisible();
+  await test.step('overlay reparado en las dos páginas, sin banner de degradación', async () => {
+    // Los rects del overlay son divs con title (el texto del ítem). Antes del
+    // reparo con pdf.js, gas apagaba el overlay y mostraba el banner.
+    await expect(page.getByText(/no permite el resaltado exacto/)).not.toBeVisible();
+    const rects = page.locator('div[title]');
+    await expect(rects.first()).toBeVisible();
+    const enPagina1 = await rects.count();
+    expect(enPagina1).toBeGreaterThan(100);
+
     await page.getByRole('button', { name: 'Página siguiente' }).click();
     await expect(page.getByText('página 2 de 2')).toBeVisible();
-    // La degradación se mide sobre la página 1: el banner no la sigue.
-    await expect(page.getByText(/no permite el resaltado exacto/)).not.toBeVisible();
+    await expect(page.locator('div[title]').first()).toBeVisible();
+    // El overlay es POR página: los ítems de la 1 no se arrastran a la 2.
+    const enPagina2 = await page.locator('div[title]').count();
+    expect(enPagina2).toBeGreaterThan(50);
+    expect(enPagina2).not.toBe(enPagina1);
+
     await page.getByRole('button', { name: 'Página anterior' }).click();
     await expect(page.getByText('página 1 de 2')).toBeVisible();
-    await expect(page.getByText(/no permite el resaltado exacto/)).toBeVisible();
+    await expect(page.locator('div[title]').first()).toBeVisible();
+    expect(await page.locator('div[title]').count()).toBe(enPagina1);
   });
 });

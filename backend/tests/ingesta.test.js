@@ -157,17 +157,36 @@ describe('ingesta (S5-A): upload + procesamiento', { skip: !HAY_FIXTURES }, () =
     assert.notEqual(forzado.data.importacionId, importacionEpeId);
   });
 
-  it('gas: valores correctos con degradación de coordenadas declarada', async () => {
+  it('gas: coordenadas degradadas reparadas con pdf.js, valores intactos', async () => {
     const { status, data } = await subir(baseUrl, edificioId, 'gas.pdf', {
       token: admin.accessToken,
     });
     assert.equal(status, 201);
     assert.equal(data.sobre.tipologia.emisor.id, 'litoral-gas');
-    assert.equal(data.sobre.documento.degradacion.tipo, 'coordenadas');
+
+    // PRD-05-08 §6.8 opción c: pdf-inspector devolvía el 51% de los ítems de
+    // la página 1 fuera de página; el reparo con pdf.js (match por texto)
+    // baja eso por debajo del umbral del 20% y levanta la degradación.
+    const { reparacion, degradacion } = data.sobre.documento;
+    assert.ok(reparacion, 'falta la evidencia del reparo');
+    assert.equal(reparacion.motor, 'pdf.js');
+    assert.ok(reparacion.pctFueraAntes > 20, `antes: ${reparacion.pctFueraAntes}%`);
+    assert.ok(reparacion.pctFueraDespues <= 20, `después: ${reparacion.pctFueraDespues}%`);
+    assert.equal(degradacion, null);
+
+    // Los valores no se tocan: el reparo es de coordenadas, no de texto.
     const venc = data.sobre.campos.find((c) => c.nombre === 'vencimiento');
     const monto = data.sobre.campos.find((c) => c.nombre === 'monto');
     assert.equal(venc.valor, '10/08/2026');
     assert.ok(monto.valor.includes('4.976,37'));
+
+    // Y la provenance ahora cae DENTRO de la página (595×841pt): el
+    // resaltado exacto vuelve para este emisor.
+    const porIdx = new Map(data.sobre.crudo.positions.map((p) => [p.idx, p]));
+    for (const idx of monto.provenance.idxs) {
+      const it = porIdx.get(idx);
+      assert.ok(it.x >= 0 && it.x <= 600 && it.y >= 0 && it.y <= 850, `idx ${idx} fuera: ${it.x},${it.y}`);
+    }
   });
 
   it('AFIP: label-valor extrae el proveedor y el finder el monto', async () => {

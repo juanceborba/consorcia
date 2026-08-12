@@ -397,4 +397,58 @@ describe('ingesta (S5-A): sugerencias y confirmación', { skip: !HAY_FIXTURES },
     });
     assert.equal(confirm.status, 403); // confirmar no (importacion: confirm)
   });
+
+  it('deshacer: revierte la confirmación (borrador + gasto borrado) y el re-confirm es válido', async () => {
+    // impEpeId está confirmada (test anterior): 3 gastos vivos en el edificio.
+    const antes = await prisma.gasto.count({ where: { edificioId, deletedAt: null } });
+
+    const deshecho = await apiFetch(baseUrl, `/api/ingesta/${impEpeId}/deshacer`, {
+      method: 'POST',
+      token: admin.accessToken,
+    });
+    assert.equal(deshecho.status, 200, JSON.stringify(deshecho.data));
+    assert.equal(deshecho.data.importacion.estado, 'borrador');
+
+    const imp = await prisma.importacion.findUnique({ where: { id: impEpeId } });
+    assert.equal(imp.estado, 'borrador');
+    assert.equal(imp.confirmadoPor, null);
+    const despues = await prisma.gasto.count({ where: { edificioId, deletedAt: null } });
+    assert.equal(despues, antes - 1);
+
+    // El deshacer deja AuditLog (§5).
+    const audit = await prisma.auditLog.findFirst({
+      where: { tabla: 'importacion', registroId: impEpeId },
+      orderBy: { createdAt: 'desc' },
+    });
+    assert.equal(audit.datosNuevos.estado, 'borrador');
+
+    // Re-confirmar: antes moría en 409 IMPORTACION_YA_CONFIRMADA.
+    const reconfirm = await apiFetch(baseUrl, `/api/ingesta/${impEpeId}/confirmar`, {
+      method: 'POST',
+      token: admin.accessToken,
+      body: {
+        campos: {
+          proveedorId: proveedorEpeId,
+          monto: '130306.21',
+          fechaGasto: '2025-08-29',
+          periodo: '2025-08',
+          rubroId,
+        },
+      },
+    });
+    assert.equal(reconfirm.status, 201, JSON.stringify(reconfirm.data));
+
+    // Doble deshacer del re-confirm: el primero revierte, el segundo es 409.
+    const otraVez = await apiFetch(baseUrl, `/api/ingesta/${impEpeId}/deshacer`, {
+      method: 'POST',
+      token: admin.accessToken,
+    });
+    assert.equal(otraVez.status, 200);
+    const tercera = await apiFetch(baseUrl, `/api/ingesta/${impEpeId}/deshacer`, {
+      method: 'POST',
+      token: admin.accessToken,
+    });
+    assert.equal(tercera.status, 409);
+    assert.equal(tercera.data.error.code, 'IMPORTACION_NO_CONFIRMADA');
+  });
 });

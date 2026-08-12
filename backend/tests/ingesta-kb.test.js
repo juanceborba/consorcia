@@ -327,7 +327,7 @@ describe('ingesta (§10.3): KB de aprendizaje', { skip: !HAY_FIXTURES }, () => {
     // posiciones y el texto de EPE — ni CUIT ni fingerprint deben coincidir.
     const afip = await fs.readFile(path.join(FIXTURES, 'afip-generico.pdf'));
     const epe = await fs.readFile(path.join(FIXTURES, 'epe.pdf'));
-    const sobreInisoft = procesarDocumento(afip);
+    const sobreInisoft = await procesarDocumento(afip);
     const entrada = construirEntradaKb({
       sobre: sobreInisoft,
       camposEditados: {},
@@ -335,7 +335,7 @@ describe('ingesta (§10.3): KB de aprendizaje', { skip: !HAY_FIXTURES }, () => {
       proveedor: { cuit: CUIT_INISOFT, razonSocial: 'INISOFT S. R. L.' },
       destino: 'comprobante-afip',
     });
-    const sobreEpe = procesarDocumento(epe);
+    const sobreEpe = await procesarDocumento(epe);
     const match = coincidirKb(
       {
         texto: sobreEpe.crudo.markdown,
