@@ -120,7 +120,10 @@ export default function Paso4Confirmar({
   const deshacer = async () => {
     clearInterval(timerRef.current);
     try {
-      await api.del(`/api/gastos/${creado.id}`);
+      // El deshacer es de la INGESTA (POST /api/ingesta/:id/deshacer): borra
+      // el gasto Y reabre la importación a 'borrador' — re-confirmar funciona
+      // (antes quedaba confirmada y el re-confirm moría en un 409).
+      await api.post(`/api/ingesta/${doc.importacionId}/deshacer`);
       queryClient.invalidateQueries({ queryKey: queryKeys.gastos.all });
       onCambiar({ gastoCreado: 'eliminado' });
     } catch (e) {

@@ -26,6 +26,7 @@
     "ioredis": "^5.11.1",
     "jsonwebtoken": "^9.0.3",
     "multer": "2.0.2",
+    "pdfjs-dist": "^5.6.205",
     "pdfkit": "^0.19.1",
     "qrcode": "^1.5.4",
     "zod": "^3.23.0"

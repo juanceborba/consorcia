@@ -24,6 +24,7 @@ import { detectarFormato, esImagen } from './formato.js';
 import { EMISORES, detectarEmisor, detectarTipologia, CAMPOS_GENERICOS_AFIP } from './emisores.js';
 import { asignarItems } from './areas.js';
 import { coincidirKb, extraerConAnclas, fingerprintLayout, huellaDe } from './kb.js';
+import { repararCoordenadas } from './reparar.js';
 import {
   paresDetalle,
   paresVencimientos,
@@ -132,7 +133,7 @@ function sobreImagen(nombre, buffer, formato) {
   };
 }
 
-function procesarPdf(nombre, buffer, kb = []) {
+async function procesarPdf(nombre, buffer, kb = []) {
   const sobre = sobreBase({ nombre, buffer, formato: 'pdf' });
   sobre.documento.motor = 'pdf-inspector';
   sobre.documento.capa = '1a';
@@ -178,16 +179,41 @@ function procesarPdf(nombre, buffer, kb = []) {
     sobre.documento.degradacion = { tipo: 'sin-posiciones', detalle: 'extractTextWithPositions falló' };
   }
 
-  const textos = posiciones ? mapearItems(posiciones, { soloPagina1: true }) : [];
+  let textos = posiciones ? mapearItems(posiciones, { soloPagina1: true }) : [];
   if (posiciones) {
     sobre.crudo.positions = mapearItems(posiciones);
     const { degradada, pctFuera } = medirDegradacion(textos);
     if (degradada) {
-      sobre.documento.degradacion = {
-        tipo: 'coordenadas',
-        pctFuera,
-        detalle: `${pctFuera}% de los ítems fuera de página: el resaltado exacto no está disponible`,
-      };
+      // Reparo cruzando con pdf.js (PRD-05-08 §6.8, opción c): el texto es
+      // correcto, lo degradado son las matrices de posición — pdf.js las lee
+      // bien. Los ítems reparados reemplazan el crudo y la extracción.
+      try {
+        const { items: reparados, stats } = await repararCoordenadas(buffer, sobre.crudo.positions);
+        const textosReparados = reparados.filter((it) => it.pagina === 1);
+        const post = medirDegradacion(textosReparados);
+        sobre.documento.reparacion = {
+          motor: 'pdf.js',
+          pctFueraAntes: pctFuera,
+          pctFueraDespues: post.pctFuera,
+          ...stats,
+        };
+        sobre.crudo.positions = reparados;
+        textos = textosReparados;
+        if (post.degradada) {
+          sobre.documento.degradacion = {
+            tipo: 'coordenadas',
+            pctFuera: post.pctFuera,
+            detalle: `${post.pctFuera}% de los ítems fuera de página tras el reparo con pdf.js: el resaltado exacto no está disponible`,
+          };
+        }
+      } catch {
+        // Si el reparo falla, se declara la degradación original (§6.8).
+        sobre.documento.degradacion = {
+          tipo: 'coordenadas',
+          pctFuera,
+          detalle: `${pctFuera}% de los ítems fuera de página: el resaltado exacto no está disponible`,
+        };
+      }
     }
   }
 
@@ -353,7 +379,8 @@ function procesarOffice(nombre, buffer) {
 // Punto de entrada único del servicio (§10.1). `kb` es la base de
 // conocimiento aprendida de la organización (§10.3): datos planos cargados
 // por la integración (services/ingesta/kb.js) — docproc no conoce la DB.
-export function procesarDocumento(buffer, { nombre = 'documento', kb = [] } = {}) {
+// Async: el reparo de coordenadas con pdf.js (§6.8) es asíncrono.
+export async function procesarDocumento(buffer, { nombre = 'documento', kb = [] } = {}) {
   const formato = detectarFormato(buffer);
   if (formato === null) {
     return {
